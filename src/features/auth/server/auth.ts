@@ -9,6 +9,7 @@ import { logger } from "@/shared/lib/logger";
 import { renderMagicLinkEmail } from "@/shared/email/magicLink";
 import { sendMagicLinkEmail } from "@/shared/email/smtp";
 import type { UserRole } from "@prisma/client";
+import { refreshTokenRole } from "./jwtRole";
 
 // dev/test 환경에서는 항상 콘솔 폴백. production에서만 실제 Gmail SMTP 발송.
 // 로컬에서 실수로 자격증명이 설정되어 있어도 외부 발송이 일어나지 않도록 보장한다.
@@ -81,12 +82,14 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
   session: { strategy: "jwt" },
   callbacks: {
     async jwt({ token, user }) {
-      // 첫 로그인 시 user 객체가 들어옴. 이후엔 token만.
-      if (user) {
-        token.id = user.id;
-        token.role = (user as unknown as { role: UserRole }).role;
-      }
-      return token;
+      // 첫 로그인 시 user 객체가 들어옴. 이후엔 token만 — 5분마다 DB 역할을 다시 확인한다.
+      return refreshTokenRole({
+        token,
+        user: user ? { id: user.id, role: (user as unknown as { role: UserRole }).role } : null,
+        now: Date.now(),
+        findRole: async (id) =>
+          (await db.user.findUnique({ where: { id }, select: { role: true } }))?.role ?? null,
+      });
     },
     async session({ session, token }) {
       if (token) {
