@@ -22,6 +22,7 @@ import { metrics, captureException } from "@/shared/lib/observability";
 import { PaymentError } from "./errors";
 import { computePenalty, getTiersBySnapshot } from "@/entities/penalty-policy";
 import { reserveRefund } from "./ledger";
+import { REFUNDABLE_PAYMENT_STATUSES, refundableAmount } from "../model/refundable";
 import {
   discretionaryKey,
   travelerCancelKey,
@@ -278,15 +279,20 @@ export async function refundTraveler(input: TravelerCancelInput): Promise<void> 
   const { canceledBase, seatsReleased } = computeCanceledBase(targetTravelers);
   // 예약 스냅샷(key, version)으로 위약금 tiers 복원 — $transaction 밖 read (사가 진입 전).
   const tiers = await getTiersBySnapshot(booking.penaltyPolicyKey, booking.penaltyPolicyVersion);
-  const { penaltyAmount, refundAmount } = input.applyPenalty
+  const { penaltyAmount, refundAmount: policyRefundAmount } = input.applyPenalty
     ? computePenalty({ baseAmount: canceledBase, departureDate: booking.departure.departureDate, now: new Date(), tiers })
     : { penaltyAmount: 0, refundAmount: canceledBase };
 
   const payment = await db.payment.findFirst({
-    where: { bookingId: input.bookingId, status: { in: ["PAID", "PARTIAL_CANCELED"] } },
+    where: { bookingId: input.bookingId, status: { in: [...REFUNDABLE_PAYMENT_STATUSES] } },
     select: { id: true, amount: true, refundedAmount: true, tossPaymentKey: true },
   });
   if (!payment?.tossPaymentKey) throw new PaymentError("PAID_PAYMENT_NOT_FOUND");
+
+  // 실제 환불액은 남은 환불 가능액을 넘을 수 없다. 재량 환불(DISCRETIONARY)은 여행자 base 와
+  // 무관하게 돈만 먼저 돌려준 것이라(ADR-0036), 그 뒤 전체 취소의 base−위약금이 잔액보다 클 수
+  // 있다. 상한이 없으면 reserveRefund 가 거부해 취소 자체가 막힌다.
+  const refundAmount = Math.min(policyRefundAmount, refundableAmount(payment));
 
   // 취소 후 남은 활성 여행자 수 → 0이면 booking terminal
   const remainingActive = booking.travelers.filter(

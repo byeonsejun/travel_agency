@@ -133,9 +133,11 @@ export async function retryRefundJob(jobId: string): Promise<RetryRefundResult> 
     },
   });
 
-  // ── Short-circuit 1: Payment가 이미 CANCELED 또는 PARTIAL_CANCELED ─
-  // 다른 경로(webhook / 외부 reconcile / 부분 환불 선행 처리)로 이미 환불됐다면 job만 정리.
-  if (job.payment.status === "CANCELED" || job.payment.status === "PARTIAL_CANCELED") {
+  // ── Short-circuit 1: Payment가 이미 CANCELED(전액 환불 끝) ───────
+  // 다른 경로(webhook / 외부 reconcile)로 이미 전액 환불됐다면 job만 정리.
+  // PARTIAL_CANCELED 는 건너뛰면 안 된다 — 이 job 이 바로 남은 잔액을 돌려줄 job 일 수 있고,
+  // 건너뛰면 토스 호출 없이 SUCCEEDED 가 되어 잔액이 영영 환불되지 않는다.
+  if (job.payment.status === "CANCELED") {
     await db.refundJob.update({
       where: { id: jobId },
       data: {

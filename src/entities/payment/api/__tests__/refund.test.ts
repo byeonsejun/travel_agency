@@ -221,6 +221,27 @@ describe("refundBooking", () => {
     expect(mocks.db.refundJob.update).not.toHaveBeenCalled();
   });
 
+  // ── 시나리오 1-b: 재량 환불 뒤 전체 취소 → 남은 잔액만 환불 ─────
+  it("이미 일부 환불된(PARTIAL_CANCELED) 결제는 남은 잔액까지만 환불하고 전체 취소를 마친다", async () => {
+    // 200,000 결제 중 50,000 이 재량 환불로 나간 상태. 여행자 base 는 200,000 이지만
+    // 환불 가능액은 150,000 뿐이다. 상한을 두지 않으면 reserveRefund 가 거부해 취소 자체가 막힌다.
+    mocks.db.payment.findFirst.mockResolvedValue({ ...mockPaidPayment, refundedAmount: 50_000 });
+
+    await refundBooking({ bookingId: BOOKING_ID, actor: "user:test123", applyPenalty: false });
+
+    expect(mocks.db.payment.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ status: { in: ["PAID", "PARTIAL_CANCELED"] } }),
+      })
+    );
+    expect(mocks.tossClient.cancel).toHaveBeenCalledWith(
+      expect.objectContaining({ cancelAmount: 150_000 })
+    );
+    expect(mocks.tx.payment.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: "CANCELED" }) })
+    );
+  });
+
   // ── 시나리오 2: READY booking + admin actor → CANCELED_BY_AGENCY ─
   it("READY booking + admin actor: CANCELED_BY_AGENCY 전이", async () => {
     mocks.db.booking.findUnique

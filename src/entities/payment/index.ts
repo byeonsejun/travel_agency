@@ -40,6 +40,9 @@ export type { RetryRefundResult } from "./api/refundRetry";
 
 export { buildOrderId } from "./api/orderId";
 
+// ── 환불 가능 결제 판정 (예약 취소 경로 공용) ────────────────────
+export { REFUNDABLE_PAYMENT_STATUSES } from "./model/refundable";
+
 // ── 에러 클래스 ─────────────────────────────────────────────────
 export { PaymentError, InvalidSignatureError } from "./api/errors";
 export type { PaymentErrorCode } from "./api/errors";

@@ -21,7 +21,10 @@ vi.mock("next/cache", () => ({
   updateTag: mocks.updateTag,
 }));
 vi.mock("@/shared/lib/db", () => ({ db: mocks.db }));
-vi.mock("@/entities/payment", () => ({ enqueueRefundJob: mocks.enqueueRefundJob }));
+vi.mock("@/entities/payment", () => ({
+  enqueueRefundJob: mocks.enqueueRefundJob,
+  REFUNDABLE_PAYMENT_STATUSES: ["PAID", "PARTIAL_CANCELED"],
+}));
 vi.mock("@/entities/booking", () => ({ cancelBookingByAgencyTx: mocks.cancelBookingByAgencyTx }));
 vi.mock("@/entities/departure-cancellation", () => ({
   recomputeBatchStatus: mocks.recomputeBatchStatus,
@@ -96,6 +99,21 @@ describe("startDepartureCancellation", () => {
     expect(mocks.tx.departureCancellation.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: "PROCESSING", immediateCancels: 1 }),
+      }),
+    );
+  });
+
+  it("부분 환불된(PARTIAL_CANCELED) 결제도 환불 대상으로 불러온다", async () => {
+    mocks.tx.departure.updateMany.mockResolvedValue({ count: 1 });
+    mocks.tx.booking.findMany.mockResolvedValue([]);
+    await startDepartureCancellation({ departureId: "d1", actor: "admin:a1" });
+    expect(mocks.tx.booking.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({
+          payments: expect.objectContaining({
+            where: { status: { in: ["PAID", "PARTIAL_CANCELED"] } },
+          }),
+        }),
       }),
     );
   });

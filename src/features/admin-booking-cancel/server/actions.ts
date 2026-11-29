@@ -6,7 +6,7 @@ import {
   cancelBookingByAgency,
   InvalidTransitionError,
 } from "@/entities/booking";
-import { refundBooking, PaymentError } from "@/entities/payment";
+import { refundBooking, PaymentError, REFUNDABLE_PAYMENT_STATUSES } from "@/entities/payment";
 import { tagDeparturesByProduct } from "@/entities/departure";
 import { db } from "@/shared/lib/db";
 import { AdminCancelBookingSchema } from "../model/schemas";
@@ -60,7 +60,8 @@ export async function adminCancelBookingAction(
       id: true,
       departure: { select: { productId: true } },
       payments: {
-        where: { status: "PAID" },
+        // 부분 환불(PARTIAL_CANCELED) 뒤에도 잔액이 남아 있으면 환불 경로로 보내야 한다.
+        where: { status: { in: [...REFUNDABLE_PAYMENT_STATUSES] } },
         select: { id: true },
         take: 1,
       },

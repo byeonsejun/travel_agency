@@ -15,7 +15,7 @@ export interface EnqueueRefundJobArgs {
 /**
  * RefundJob Phase 1 enqueue (PG 호출 없음 — cron이 Phase 2/3 수행). [ADR-0003/0028]
  *
- * 기존 active job(PENDING/IN_PROGRESS/SUCCEEDED) 존재 시 skip — 이중 환불 차단
+ * 진행 중 job(PENDING/IN_PROGRESS) 또는 끝난 전체 취소(SUCCEEDED FULL_CANCEL) 존재 시 skip — 이중 환불 차단
  * (refundBooking의 Phase 1 멱등 게이트와 동일 규칙).
  * nextRunAt은 default(now())라 다음 cron tick에 즉시 후보가 된다.
  *
@@ -34,7 +34,12 @@ export async function enqueueRefundJob(
   const existing = await tx.refundJob.findFirst({
     where: {
       bookingId: args.bookingId,
-      status: { in: ["PENDING", "IN_PROGRESS", "SUCCEEDED"] },
+      // 진행 중인 job 은 종류와 무관하게 막고, 끝난 job 은 전체 취소만 "이미 환불됨"으로 본다.
+      // 끝난 DISCRETIONARY/TRAVELER_CANCEL 은 일부만 돌려준 것이라 잔액 환불을 막으면 안 된다.
+      OR: [
+        { status: { in: ["PENDING", "IN_PROGRESS"] } },
+        { status: "SUCCEEDED", kind: "FULL_CANCEL" },
+      ],
     },
     select: { id: true },
   });
