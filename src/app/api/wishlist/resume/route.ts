@@ -30,6 +30,15 @@ export async function GET(req: Request) {
     );
   }
 
+  // DRAFT(비공개) 상품은 찜으로 만들지 않는다 — 상세에서 숨긴 상품이 위시리스트로 새지 않게.
+  const visible = await db.product.findFirst({
+    where: { id: productId, status: { not: "DRAFT" } },
+    select: { id: true },
+  });
+  if (!visible) {
+    return NextResponse.redirect(new URL("/", req.url));
+  }
+
   await db.wishlist.upsert({
     where: {
       userId_productId: { userId: session.user.id, productId },

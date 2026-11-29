@@ -50,7 +50,14 @@ export async function toggleWishlistAction(formData: FormData): Promise<void> {
   if (existing) {
     await db.wishlist.delete({ where: { id: existing.id } });
   } else {
-    await db.wishlist.create({ data: { userId, productId } });
+    // DRAFT(비공개) 상품은 새로 찜할 수 없다. 이미 찜한 행을 지우는 건 위에서 상태와 상관없이 허용.
+    const visible = await db.product.findFirst({
+      where: { id: productId, status: { not: "DRAFT" } },
+      select: { id: true },
+    });
+    if (visible) {
+      await db.wishlist.create({ data: { userId, productId } });
+    }
   }
 
   revalidatePath(returnTo);
