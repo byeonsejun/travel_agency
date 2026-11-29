@@ -308,7 +308,7 @@ model Booking {
   updatedAt            DateTime      @updatedAt
   canceledAt           DateTime?
   cancelReason         String?
-  paymentDueAt         DateTime? // DEPARTURE_CONFIRMED 진입 시 set (결제 만료 cron용)
+  paymentDueAt         DateTime? // 예약 생성(좌석 차감) 시 now+30분 set — 만료 워커가 취소·좌석 반환
   penaltyPolicyKey     String? // 예약 시점 동결 (legacy=null → 시스템 기본 상수)
   penaltyPolicyVersion Int? // 동결 버전 → 취소 시 정확한 tiers 복원
   // GA4 client_id 스냅샷(_ga 쿠키, 체크아웃 시점 캡처). 서버 MP purchase/refund 를
