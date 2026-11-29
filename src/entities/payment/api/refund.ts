@@ -45,6 +45,8 @@ interface SagaCore {
   idempotencyKey: string;
   actor: string;
   reason?: string;
+  /** 이 환불로 취소되는 여행자. Phase 1 에서 RefundJob 에 연결한다(DISCRETIONARY 는 없음). */
+  travelerIds?: string[];
 }
 
 /**
@@ -71,7 +73,7 @@ async function runRefundSaga(
     });
     if (!ok) throw new PaymentError("REFUND_EXCEEDS_REFUNDABLE", { requestedRefund: core.refundAmount });
 
-    return tx.refundJob.create({
+    const job = await tx.refundJob.create({
       data: {
         bookingId: core.bookingId,
         paymentId: core.paymentId,
@@ -87,6 +89,25 @@ async function runRefundSaga(
       },
       select: { id: true, attempts: true },
     });
+
+    // 대상 여행자를 이 job 에 먼저 연결한다(canceledAt 은 정산 때). 예전엔 정산 콜백(onSettled)에서만
+    // 연결해서, 토스 실패로 보류된 job 을 크론이 정산하면 여행자를 못 찾아 좌석이 새고 같은 여행자가
+    // 다시 환불 대상이 됐다. 동시에 다른 요청이 먼저 연결했으면 개수가 모자라므로 전체 롤백한다.
+    if (core.travelerIds && core.travelerIds.length > 0) {
+      const linked = await tx.traveler.updateMany({
+        where: {
+          id: { in: core.travelerIds },
+          bookingId: core.bookingId,
+          canceledAt: null,
+          canceledByRefundJobId: null,
+        },
+        data: { canceledByRefundJobId: job.id },
+      });
+      if (linked.count !== core.travelerIds.length) {
+        throw new PaymentError("NO_ACTIVE_TRAVELERS");
+      }
+    }
+    return job;
   });
   if (!created) return; // 멱등 종료
 
@@ -263,12 +284,20 @@ export async function refundTraveler(input: TravelerCancelInput): Promise<void> 
       penaltyPolicyKey: true,
       penaltyPolicyVersion: true,
       departure: { select: { departureDate: true } },
-      travelers: { select: { id: true, paxType: true, unitPrice: true, canceledAt: true } },
+      travelers: {
+        select: { id: true, paxType: true, unitPrice: true, canceledAt: true, canceledByRefundJobId: true },
+      },
     },
   });
   if (!booking) throw new PaymentError("BOOKING_NOT_FOUND");
   if (!["PAID", "READY"].includes(booking.status)) {
     throw new PaymentError("BOOKING_NOT_REFUNDABLE", { current: booking.status });
+  }
+
+  // 보류 중인 여행자 환불(job 에 연결됐지만 아직 정산 전)이 있으면 새 환불을 받지 않는다.
+  // 그 job 이 크론에서 정산되기 전에 같은 여행자를 다시 고르면 이중 환불이 됐다.
+  if (booking.travelers.some((t) => t.canceledAt === null && t.canceledByRefundJobId != null)) {
+    throw new PaymentError("REFUND_ALREADY_REQUESTED");
   }
 
   const targetTravelers = booking.travelers.filter(
@@ -319,6 +348,7 @@ export async function refundTraveler(input: TravelerCancelInput): Promise<void> 
       idempotencyKey,
       actor: input.actor,
       reason: input.reason,
+      travelerIds: targetTravelers.map((t) => t.id),
     },
     async () => {
       // settle 후처리: traveler 표식 + 좌석 정밀 환원 + (마지막이면) terminal 전이

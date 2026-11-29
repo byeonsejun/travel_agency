@@ -148,7 +148,9 @@ describe("refundBooking", () => {
     mocks.tx.payment.update.mockResolvedValue({});
     mocks.tx.refundJob.update.mockResolvedValue({});
     mocks.tx.paymentEvent.create.mockResolvedValue({ id: "pevt_refund_1" });
-    mocks.tx.traveler.updateMany.mockResolvedValue({ count: 2 });
+    mocks.tx.traveler.updateMany.mockImplementation(
+      async (args: { where: { id?: { in?: string[] } } }) => ({ count: args.where.id?.in?.length ?? 0 }),
+    );
 
     // onSettled tx (traveler 표식 + 좌석 환원 + terminal 전이)
     mocks.releaseSeats.mockResolvedValue(undefined);
@@ -240,6 +242,66 @@ describe("refundBooking", () => {
     expect(mocks.tx.payment.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ status: "CANCELED" }) })
     );
+  });
+
+  // ── 여행자 ↔ RefundJob 연결은 Phase 1 에서 ─────────────────────
+  // 연결을 onSettled 에서만 하면, 토스 실패로 보류된 job 을 크론이 정산할 때 여행자를 못 찾아
+  // 좌석이 새고 같은 여행자가 다시 환불됐다(보안 감사 refundRetry-traveler-linkage-never-set).
+  it("RefundJob 을 만드는 Phase 1 트랜잭션에서 대상 여행자에 job id 를 먼저 연결한다", async () => {
+    await refundBooking({ bookingId: BOOKING_ID, actor: "user:test123", applyPenalty: false });
+
+    const linkCall = mocks.tx.traveler.updateMany.mock.calls.find(
+      (c) => (c[0] as { data: Record<string, unknown> }).data.canceledByRefundJobId === JOB_ID &&
+        !("canceledAt" in (c[0] as { data: Record<string, unknown> }).data),
+    );
+    expect(linkCall?.[0]).toEqual({
+      where: {
+        id: { in: [TRAVELER_ID_1, TRAVELER_ID_2] },
+        bookingId: BOOKING_ID,
+        canceledAt: null,
+        canceledByRefundJobId: null,
+      },
+      data: { canceledByRefundJobId: JOB_ID },
+    });
+    const linkOrder = mocks.tx.traveler.updateMany.mock.invocationCallOrder[
+      mocks.tx.traveler.updateMany.mock.calls.indexOf(linkCall!)
+    ];
+    expect(linkOrder).toBeLessThan(mocks.tossClient.cancel.mock.invocationCallOrder[0]);
+  });
+
+  it("토스 취소가 실패해 보류돼도 여행자 연결은 남는다(크론이 정산 때 찾을 수 있게)", async () => {
+    mocks.tossClient.cancel.mockRejectedValueOnce(new Error("PG timeout"));
+    await expect(
+      refundBooking({ bookingId: BOOKING_ID, actor: "user:test123", applyPenalty: false })
+    ).rejects.toMatchObject({ code: "REFUND_DEFERRED" });
+    expect(mocks.tx.traveler.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { canceledByRefundJobId: JOB_ID } })
+    );
+  });
+
+  it("연결된 여행자 수가 대상 수와 다르면(동시 요청) 롤백한다", async () => {
+    mocks.tx.traveler.updateMany.mockResolvedValueOnce({ count: 1 });
+    await expect(
+      refundBooking({ bookingId: BOOKING_ID, actor: "user:test123", applyPenalty: false })
+    ).rejects.toMatchObject({ code: "NO_ACTIVE_TRAVELERS" });
+    expect(mocks.tossClient.cancel).not.toHaveBeenCalled();
+  });
+
+  it("같은 예약에 보류 중인 여행자 환불이 있으면 새 환불을 받지 않는다(이중 환불 차단)", async () => {
+    mocks.db.booking.findUnique.mockReset();
+    mocks.db.booking.findUnique
+      .mockResolvedValueOnce(mockBookingForWrapper)
+      .mockResolvedValueOnce({
+        ...mockPaidBookingFull,
+        travelers: [
+          { id: TRAVELER_ID_1, paxType: "ADULT" as const, unitPrice: 100_000, canceledAt: null, canceledByRefundJobId: "rj_pending" },
+          { id: TRAVELER_ID_2, paxType: "ADULT" as const, unitPrice: 100_000, canceledAt: null, canceledByRefundJobId: null },
+        ],
+      });
+    await expect(
+      refundBooking({ bookingId: BOOKING_ID, actor: "admin:a1", applyPenalty: false })
+    ).rejects.toMatchObject({ code: "REFUND_ALREADY_REQUESTED" });
+    expect(mocks.tx.refundJob.create).not.toHaveBeenCalled();
   });
 
   // ── 시나리오 2: READY booking + admin actor → CANCELED_BY_AGENCY ─
@@ -376,7 +438,9 @@ describe("refundBooking — 부분 환불(위약금)", () => {
     mocks.tx.payment.update.mockResolvedValue({});
     mocks.tx.refundJob.update.mockResolvedValue({});
     mocks.tx.paymentEvent.create.mockResolvedValue({ id: "pevt_penalty_1" });
-    mocks.tx.traveler.updateMany.mockResolvedValue({ count: 2 });
+    mocks.tx.traveler.updateMany.mockImplementation(
+      async (args: { where: { id?: { in?: string[] } } }) => ({ count: args.where.id?.in?.length ?? 0 }),
+    );
 
     // Phase 2: cancel 성공
     mocks.tossClient.cancel.mockResolvedValue({ status: "PARTIAL_CANCELED" });
@@ -636,7 +700,9 @@ describe("runRefundSaga — PARTIAL_REFUND_COMPLETED enqueue", () => {
     mocks.tx.payment.update.mockResolvedValue({});
     mocks.tx.refundJob.update.mockResolvedValue({});
     mocks.tx.paymentEvent.create.mockResolvedValue({ id: "pevt_disc_1" });
-    mocks.tx.traveler.updateMany.mockResolvedValue({ count: 0 });
+    mocks.tx.traveler.updateMany.mockImplementation(
+      async (args: { where: { id?: { in?: string[] } } }) => ({ count: args.where.id?.in?.length ?? 0 }),
+    );
     mocks.tx.emailJob.findUnique.mockResolvedValue(null);
     mocks.tx.emailJob.create.mockResolvedValue({ id: "emailjob_disc_1" });
     mocks.db.refundJob.update.mockResolvedValue({});
@@ -776,7 +842,9 @@ describe("refundTraveler — refundAmount===0 Toss-skip 가드", () => {
     mocks.tx.payment.update.mockResolvedValue({});
     mocks.tx.refundJob.update.mockResolvedValue({});
     mocks.tx.paymentEvent.create.mockResolvedValue({ id: "pevt_zero_1" });
-    mocks.tx.traveler.updateMany.mockResolvedValue({ count: 1 });
+    mocks.tx.traveler.updateMany.mockImplementation(
+      async (args: { where: { id?: { in?: string[] } } }) => ({ count: args.where.id?.in?.length ?? 0 }),
+    );
     mocks.releaseSeats.mockResolvedValue(undefined);
     mocks.transitionStatusTx.mockResolvedValue({ id: "bk0", status: "CANCELED_BY_AGENCY" });
     mocks.db.refundJob.update.mockResolvedValue({});
@@ -860,7 +928,9 @@ describe("runRefundSaga — GA4 AnalyticsJob(REFUND) enqueue", () => {
     mocks.tx.payment.update.mockResolvedValue({});
     mocks.tx.refundJob.update.mockResolvedValue({});
     mocks.tx.paymentEvent.create.mockResolvedValue({ id: "pevt_ga" });
-    mocks.tx.traveler.updateMany.mockResolvedValue({ count: 1 });
+    mocks.tx.traveler.updateMany.mockImplementation(
+      async (args: { where: { id?: { in?: string[] } } }) => ({ count: args.where.id?.in?.length ?? 0 }),
+    );
     mocks.db.refundJob.update.mockResolvedValue({});
     mocks.tossClient.cancel.mockResolvedValue({ status: "CANCELED" });
     mocks.releaseSeats.mockResolvedValue(undefined);

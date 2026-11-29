@@ -186,6 +186,8 @@ export async function retryRefundJob(jobId: string): Promise<RetryRefundResult> 
             data: { status: "FAILED", attempts: { increment: 1 }, lastError },
           });
           await releaseRefund(tx, { paymentId: job.paymentId, amount: job.amount });
+          // 여행자 연결(Phase 1)은 풀지 않는다. 복구 경로는 관리자 재시도(FAILED→PENDING)이고,
+          // 그때 크론이 이 연결로 여행자를 찾아 취소·좌석 반환을 마친다.
         });
         metrics.incr("payment.refund.retry.permanent_failed");
         captureException(cancelErr, {
