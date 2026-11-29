@@ -381,8 +381,10 @@ describe("retryRefundJob — 부분 환불 스냅샷", () => {
     });
   });
 
-  // ── Case C: Payment가 이미 PARTIAL_CANCELED → skipped, PG 호출 0회 ─
-  it("Case C: Payment가 이미 PARTIAL_CANCELED면 job SUCCEEDED 정리 + PG 호출 0회", async () => {
+  // ── Case C: Payment가 PARTIAL_CANCELED(잔액 남음) → 남은 잔액을 실제로 PG 취소 ─
+  // 부분 환불 뒤 남은 잔액에 대한 환불 job 이다. "이미 (부분)취소됐다"며 건너뛰면 토스 호출 없이
+  // SUCCEEDED 가 되어 잔액이 영영 환불되지 않는다(보안 감사 refundRetry-partial-canceled-short-circuit).
+  it("Case C: Payment가 PARTIAL_CANCELED여도 건너뛰지 않고 job.amount 만큼 PG 취소한다", async () => {
     setupClaimSucceeds();
     mockJobLoad({
       paymentStatus: "PARTIAL_CANCELED",
@@ -390,18 +392,25 @@ describe("retryRefundJob — 부분 환불 스냅샷", () => {
       penaltyAmount: 300_000,
       paymentAmount: 1_000_000,
     });
+    mocks.tossClient.cancel.mockResolvedValue({} as never);
+    mocks.transitionStatusTx.mockResolvedValue({} as never);
+
+    const result = await retryRefundJob(JOB_ID);
+
+    expect(result).toEqual({ type: "succeeded", jobId: JOB_ID });
+    expect(mocks.tossClient.cancel).toHaveBeenCalledWith(
+      expect.objectContaining({ cancelAmount: 700_000 })
+    );
+  });
+
+  it("Case C-2: Payment가 CANCELED(전액 환불 끝)면 기존처럼 PG 호출 없이 정리한다", async () => {
+    setupClaimSucceeds();
+    mockJobLoad({ paymentStatus: "CANCELED", amount: 700_000, paymentAmount: 1_000_000 });
 
     const result = await retryRefundJob(JOB_ID);
 
     expect(result.type).toBe("skipped");
-    if (result.type === "skipped") {
-      expect(result.reason).toBe("payment_already_canceled");
-    }
     expect(mocks.tossClient.cancel).not.toHaveBeenCalled();
-    expect(mocks.db.refundJob.update).toHaveBeenCalledWith({
-      where: { id: JOB_ID },
-      data: expect.objectContaining({ status: "SUCCEEDED" }),
-    });
   });
 });
 

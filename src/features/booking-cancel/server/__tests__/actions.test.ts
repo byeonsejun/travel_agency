@@ -154,6 +154,22 @@ describe("cancelBookingAction", () => {
   });
 
   // ── Dispatch: PAID 있음 → refundBooking ──────────────────────────
+  it("부분 환불된(PARTIAL_CANCELED) 결제도 환불 대상으로 조회한다", async () => {
+    // PAID 만 찾으면 재량 환불 뒤의 예약이 "결제 전 취소" 경로로 빠져 잔액이 환불되지 않았다.
+    mockOwned({ paid: true });
+    mocks.refundBooking.mockResolvedValueOnce(undefined);
+    await cancelBookingAction(null, { bookingId: BOOKING_ID, reason: "일정 변경" });
+    expect(mocks.db.booking.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({
+          payments: expect.objectContaining({
+            where: { status: { in: ["PAID", "PARTIAL_CANCELED"] } },
+          }),
+        }),
+      }),
+    );
+  });
+
   it("PAID payment가 있으면 refundBooking으로 dispatch (cancelBookingByUser 0회)", async () => {
     mockOwned({ paid: true });
     mocks.refundBooking.mockResolvedValueOnce(undefined);

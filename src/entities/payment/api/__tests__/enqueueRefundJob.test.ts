@@ -34,6 +34,27 @@ const args = {
 const tx = () => mocks.tx as unknown as Prisma.TransactionClient;
 
 describe("enqueueRefundJob", () => {
+  it("이미 끝난 부분 환불(DISCRETIONARY/TRAVELER_CANCEL)은 잔액 환불을 막지 않는다", async () => {
+    // 이전엔 SUCCEEDED job 이면 종류와 무관하게 skip 해, 재량 환불이 한 번이라도 있었던 예약은
+    // 출발 취소 때 잔액 환불이 조용히 빠졌다. 진행 중 job 과 끝난 전체 취소 job 만 막아야 한다.
+    mocks.tx.refundJob.findFirst.mockResolvedValue(null);
+    mocks.tx.refundJob.create.mockResolvedValue({ id: "rj3" });
+
+    await enqueueRefundJob(tx(), args);
+
+    expect(mocks.tx.refundJob.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          bookingId: "b1",
+          OR: [
+            { status: { in: ["PENDING", "IN_PROGRESS"] } },
+            { status: "SUCCEEDED", kind: "FULL_CANCEL" },
+          ],
+        },
+      }),
+    );
+  });
+
   it("active job 없으면 reserve(잔여전액) 후 PENDING 생성 + batchId 보존", async () => {
     mocks.tx.refundJob.findFirst.mockResolvedValue(null);
     mocks.tx.refundJob.create.mockResolvedValue({ id: "rj1" });

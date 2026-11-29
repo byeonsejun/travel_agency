@@ -7,7 +7,7 @@
 
 import type { BookingStatus } from "@prisma/client";
 import { db } from "@/shared/lib/db";
-import { enqueueRefundJob } from "@/entities/payment";
+import { enqueueRefundJob, REFUNDABLE_PAYMENT_STATUSES } from "@/entities/payment";
 import { cancelBookingByAgencyTx } from "@/entities/booking";
 import { DepartureNotCancelableError, RefundablePaymentMissingError } from "./errors";
 
@@ -66,7 +66,8 @@ export async function startDepartureCancellation(
         id: true,
         status: true,
         payments: {
-          where: { status: "PAID" },
+          // 부분 환불 뒤 잔액이 남은 결제도 대상 — 잔여액은 enqueueRefundJob 이 계산한다.
+          where: { status: { in: [...REFUNDABLE_PAYMENT_STATUSES] } },
           select: { id: true, amount: true, tossPaymentKey: true },
           take: 1,
         },
