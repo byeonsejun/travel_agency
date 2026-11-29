@@ -12,7 +12,7 @@ import { paymentDueAtFrom } from "../model/paymentHold";
 import { enqueueEmailJob } from "@/shared/lib/email-job/enqueue";
 import { analyticsJobForTransition } from "../model/analyticsPolicy";
 import { enqueueAnalyticsJob } from "@/shared/lib/analytics-job/enqueue";
-import { assignPaxTypes } from "../model/paxAssignment";
+import { assignPaxTypes, assertPaxCategories } from "../model/paxAssignment";
 import { encrypt } from "@/shared/lib/crypto";
 import { resolvePenaltyPolicyKey, getActivePenaltyTiers } from "@/entities/penalty-policy";
 
@@ -27,10 +27,19 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
       priceAdult: true,
       priceChild: true,
       priceInfant: true,
+      departureDate: true,
       penaltyPolicyKey: true,
       product: { select: { penaltyPolicyKey: true } },
     },
   });
+  // 승객 구분은 클라이언트 신고를 믿지 않고 출발일 기준 만 나이로 확인한다(가격이 구분에 달려 있음).
+  assertPaxCategories({
+    birthDates: data.travelers.map((t) => t.birthDate),
+    adultCount: data.adultCount,
+    childCount: data.childCount,
+    departureDate: departure.departureDate,
+  });
+
   const totalPrice = computeTotalPrice({
     priceAdult: departure.priceAdult,
     priceChild: departure.priceChild,

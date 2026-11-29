@@ -24,6 +24,7 @@ vi.mock("@/shared/lib/db", () => ({
         priceAdult: 1_000_000,
         priceChild: 700_000,
         priceInfant: 0,
+        departureDate: new Date("2030-06-01T00:00:00Z"),
         penaltyPolicyKey: null,
         product: { penaltyPolicyKey: null },
       }),

@@ -60,6 +60,7 @@ export type { AdminBookingListItem } from "./api/queries";
 
 export {
   InsufficientCapacityError,
+  DepartureNotSellableError,
   reserveSeats,
   releaseSeats,
 } from "./api/seatLock";
