@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
-  db: { wishlist: { upsert: vi.fn() } },
+  db: { wishlist: { upsert: vi.fn() }, product: { findFirst: vi.fn() } },
 }));
 vi.mock("@/features/auth/server", () => ({ auth: mocks.auth }));
 vi.mock("@/shared/lib/db", () => ({ db: mocks.db }));
@@ -15,6 +15,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.auth.mockResolvedValue({ user: { id: "u1" } });
   mocks.db.wishlist.upsert.mockResolvedValue({});
+  // 다른 PR(위시리스트 DRAFT 차단)이 resume 에 상품 공개 확인을 넣어도 이 테스트가 깨지지 않게 미리 둔다.
+  mocks.db.product.findFirst.mockResolvedValue({ id: "p1" });
 });
 
 describe("GET /api/wishlist/resume", () => {
