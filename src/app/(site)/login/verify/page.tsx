@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { SessionPoll } from "@/features/auth";
+import { safeCallbackPath } from "@/shared/lib/security";
 
 interface Props {
   searchParams: Promise<{ callbackUrl?: string; email?: string }>;
@@ -40,8 +41,8 @@ export default function VerifyPage({ searchParams }: Props) {
 
 async function VerifyBody({ searchParams }: Props) {
   const { callbackUrl, email } = await searchParams;
-  const safeCallback =
-    callbackUrl && callbackUrl.startsWith("/") ? callbackUrl : "/";
+  // startsWith("/") 만 보면 "//evil", "/\\evil" 이 통과해 외부로 이동했다. 공용 가드를 쓴다.
+  const safeCallback = safeCallbackPath(callbackUrl);
 
   return (
     <>

@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { AuthSuccessClient } from "@/features/auth";
+import { safeCallbackPath } from "@/shared/lib/security";
 
 interface Props {
   searchParams: Promise<{ callbackUrl?: string }>;
@@ -22,8 +23,8 @@ export default function LoginSuccessPage({ searchParams }: Props) {
 
 async function LoginSuccessInner({ searchParams }: Props) {
   const { callbackUrl } = await searchParams;
-  const safeCallback =
-    callbackUrl && callbackUrl.startsWith("/") ? callbackUrl : "/";
+  // startsWith("/") 만 보면 "//evil", "/\\evil" 이 통과해 외부로 이동했다. 공용 가드를 쓴다.
+  const safeCallback = safeCallbackPath(callbackUrl);
 
   return <AuthSuccessClient callbackUrl={safeCallback} />;
 }

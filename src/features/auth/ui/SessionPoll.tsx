@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { safeCallbackPath } from "@/shared/lib/security";
 
 interface Props {
   callbackUrl: string;
@@ -47,8 +48,9 @@ export function SessionPoll({ callbackUrl, email }: Props) {
           // router.replace + router.refresh(RSC 재실행)로는 재mount/재fetch
           // 되지 않아 헤더가 로그아웃 상태로 고착된다(ADR-0018 격리의 부작용).
           // 전체 페이지 이동으로 island 를 재mount → 세션 재fetch → 로그인
-          // 헤더가 정확히 반영된다. callbackUrl 은 항상 내부 경로(safeCallback).
-          window.location.assign(callbackUrl);
+          // 헤더가 정확히 반영된다. 페이지가 이미 걸렀더라도 이동 직전에 한 번 더
+          // 내부 경로인지 확인한다(이 컴포넌트를 다른 곳에서 써도 안전하도록).
+          window.location.assign(safeCallbackPath(callbackUrl));
         }
       } catch {
         // 일시적 네트워크 오류는 다음 폴링에서 재시도

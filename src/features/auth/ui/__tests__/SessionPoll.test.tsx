@@ -69,6 +69,24 @@ describe("<SessionPoll />", () => {
     expect(assignMock).toHaveBeenCalledWith("/mypage");
   });
 
+  it.each(["//evil.example", "/\\evil.example", "/\t/evil.example"])(
+    "외부로 해석되는 callbackUrl(%j)은 / 로 바꿔 이동한다(오픈 리다이렉트 차단)",
+    async (bad) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => ({ ok: true, json: async () => ({ user: { id: "user_1" } }) })),
+      );
+      await act(async () => {
+        root = createRoot(container);
+        root.render(<SessionPoll callbackUrl={bad} email="a@b.com" />);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2500);
+      });
+      expect(assignMock).toHaveBeenCalledWith("/");
+    },
+  );
+
   it("email 이 없으면 폴링하지 않는다(직접 진입 안전장치)", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);

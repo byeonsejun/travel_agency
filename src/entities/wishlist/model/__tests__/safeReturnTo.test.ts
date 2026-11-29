@@ -31,4 +31,11 @@ describe("safeReturnTo", () => {
   it("/ 로 시작하지 않는 상대 경로도 / 로 폴백", () => {
     expect(safeReturnTo("products/abc")).toBe("/");
   });
+
+  it("백슬래시·제어문자 우회(/\\evil, /<TAB>/evil, /<LF>/evil)도 / 로 폴백", () => {
+    // WHATWG URL 은 '/\\' 를 '//' 로 읽고 탭·개행을 지워서, 이 값들이 외부 origin 으로 풀렸다.
+    expect(safeReturnTo("/\\evil.example")).toBe("/");
+    expect(safeReturnTo("/\t/evil.example")).toBe("/");
+    expect(safeReturnTo("/\n/evil.example")).toBe("/");
+  });
 });
