@@ -25,6 +25,8 @@ export type CheckoutActionSuccess = {
   amount: number;
   customerName: string;
   customerEmail: string | null;
+  /** 결제 기한(ISO). 지나면 만료 워커가 예약을 취소하고 좌석을 돌려준다. */
+  paymentDueAt: string | null;
 };
 
 export type CheckoutActionError = {
@@ -148,6 +150,7 @@ async function createCheckoutBookingImpl(
     amount: booking.totalPrice,
     customerName,
     customerEmail,
+    paymentDueAt: booking.paymentDueAt?.toISOString() ?? null,
   };
 }
 

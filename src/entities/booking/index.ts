@@ -44,6 +44,10 @@ export {
   cancelBookingByAgencyTx,
 } from "./api/mutations";
 
+// 미결제 좌석 점유 만료 (결제 기한 30분)
+export { PAYMENT_HOLD_MINUTES } from "./model/paymentHold";
+export { listOverdueUnpaidBookings, expireUnpaidBooking } from "./api/expireUnpaid";
+
 export {
   getBookingById,
   listMyBookings,

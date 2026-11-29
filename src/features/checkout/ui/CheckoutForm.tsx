@@ -42,6 +42,16 @@ const TERM_LABELS: Record<string, string> = {
 };
 
 // ── 컴포넌트 ────────────────────────────────────────────────────
+
+/** 결제 기한을 한국 시간 "오후 3:42" 형식으로. 결제창 단계는 클라이언트에서만 렌더돼 hydration 불일치가 없다. */
+function formatDueTime(iso: string): string {
+  return new Intl.DateTimeFormat("ko-KR", {
+    timeZone: "Asia/Seoul",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(iso));
+}
+
 export function CheckoutForm({
   departureId,
   productTitle,
@@ -143,6 +153,12 @@ export function CheckoutForm({
           )}
           dedupeKey={state.bookingId}
         />
+        {state.paymentDueAt && (
+          <p className="mb-4 rounded-lg border border-border bg-muted px-4 py-3 text-sm text-muted-foreground">
+            좌석을 {formatDueTime(state.paymentDueAt)}까지 잡아 두었어요. 그때까지 결제하지 않으면
+            예약이 자동으로 취소돼요.
+          </p>
+        )}
         <PaymentWidget
           bookingId={state.bookingId}
           orderId={state.orderId}
@@ -159,7 +175,7 @@ export function CheckoutForm({
   const totalPrice =
     priceAdult * adultCount + priceChild * childCount + priceInfant * infantCount;
   const maxSeats = Math.min(9, remainingSeats);
-  // 저잔여 강조 — 토큰만 사용(새 색 없음). paymentDueAt 미구현이라 TTL 카운트다운/타이머는 만들지 않는다.
+  // 저잔여 강조 — 토큰만 사용(새 색 없음). 결제 기한은 결제창 위에 시각 한 줄로만 안내한다(타이머 없음).
   const lowSeats = remainingSeats <= 5;
 
   return (

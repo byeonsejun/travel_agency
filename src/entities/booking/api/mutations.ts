@@ -1,13 +1,14 @@
-import type { Booking, Prisma } from "@prisma/client";
+import { Prisma, type Booking } from "@prisma/client";
 import { db } from "@/shared/lib/db";
 import { CreateBookingSchema } from "../model/schemas";
 import type { CreateBookingInput } from "../model/schemas";
-import { assertTransition, shouldReturnSeats } from "../model/transitions";
+import { assertTransition, shouldReturnSeats, InvalidTransitionError } from "../model/transitions";
 import type { BookingStatus } from "@prisma/client";
 import { computeTotalPrice } from "./pricing";
 import { reserveSeats, releaseSeats } from "./seatLock";
 import { ForbiddenError, PriceMismatchError } from "./errors";
 import { emailJobForTransition } from "../model/emailPolicy";
+import { paymentDueAtFrom } from "../model/paymentHold";
 import { enqueueEmailJob } from "@/shared/lib/email-job/enqueue";
 import { analyticsJobForTransition } from "../model/analyticsPolicy";
 import { enqueueAnalyticsJob } from "@/shared/lib/analytics-job/enqueue";
@@ -76,6 +77,9 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
         infantCount: data.infantCount,
         totalPrice,
         status: "RECEIVED",
+        // 좌석을 차감한 바로 이 트랜잭션에서 결제 기한을 건다. 기한이 지나면 만료 워커가
+        // 취소하고 좌석을 돌려준다(model/paymentHold).
+        paymentDueAt: paymentDueAtFrom(new Date()),
         notes: data.notes,
         penaltyPolicyKey: policyKey,
         penaltyPolicyVersion: policyVersion,
@@ -144,6 +148,27 @@ export async function transitionStatusTx(
   // R5: 화이트리스트 검증 — 직접 할당 금지
   assertTransition(current.status, to);
 
+  const cancelData =
+    to === "CANCELED_BY_USER" || to === "CANCELED_BY_AGENCY"
+      ? { canceledAt: new Date(), cancelReason: reason ?? null }
+      : {};
+
+  // 상태 compare-and-set: 위에서 읽은 status 가 그대로일 때만 바꾼다. 동시에 들어온 두 전이가
+  // 같은 status 를 읽어도 행 잠금 뒤 한쪽만 성공하고, 진 쪽은 P2025 로 끝난다. 좌석 반환을 이
+  // 성공 뒤로 옮겨서, 같은 예약의 좌석이 두 번 돌아가지 않게 한다.
+  let updated: Booking;
+  try {
+    updated = await tx.booking.update({
+      where: { id: bookingId, status: current.status },
+      data: { status: to, ...cancelData },
+    });
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2025") {
+      throw new InvalidTransitionError(current.status, to);
+    }
+    throw err;
+  }
+
   // R7: 취소 전이 시 좌석 환원 (보상 트랜잭션). 사가가 정밀 환원했으면 스킵(이중환원 방지).
   if (!skipSeatReturn && shouldReturnSeats(current.status, to)) {
     await releaseSeats(
@@ -152,16 +177,6 @@ export async function transitionStatusTx(
       current.adultCount + current.childCount
     );
   }
-
-  const cancelData =
-    to === "CANCELED_BY_USER" || to === "CANCELED_BY_AGENCY"
-      ? { canceledAt: new Date(), cancelReason: reason ?? null }
-      : {};
-
-  const updated = await tx.booking.update({
-    where: { id: bookingId },
-    data: { status: to, ...cancelData },
-  });
 
   // R8: BookingEvent append
   await tx.bookingEvent.create({
