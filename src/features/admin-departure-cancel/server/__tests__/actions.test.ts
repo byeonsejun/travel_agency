@@ -24,6 +24,7 @@ vi.mock("@/shared/lib/db", () => ({ db: mocks.db }));
 vi.mock("@/entities/payment", () => ({
   enqueueRefundJob: mocks.enqueueRefundJob,
   REFUNDABLE_PAYMENT_STATUSES: ["PAID", "PARTIAL_CANCELED"],
+  requeueFailedRefundJob: vi.fn(),
 }));
 vi.mock("@/entities/booking", () => ({ cancelBookingByAgencyTx: mocks.cancelBookingByAgencyTx }));
 vi.mock("@/entities/departure-cancellation", () => ({

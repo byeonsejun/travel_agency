@@ -4,6 +4,7 @@ import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { auth } from "@/features/auth/server";
 import { db } from "@/shared/lib/db";
+import { requeueFailedRefundJob } from "@/entities/payment";
 import { recomputeBatchStatus } from "@/entities/departure-cancellation";
 import { tagDeparturesByProduct } from "@/entities/departure";
 import { DepartureNotCancelableError } from "./errors";
@@ -61,11 +62,18 @@ export async function retryBatchRefundAction(formData: FormData): Promise<void> 
   if (!batchId) redirect("/admin/departure-cancellations");
 
   const jobIdRaw = formData.get("jobId");
-  const where = jobIdRaw
-    ? { id: String(jobIdRaw), status: "FAILED" as const }
-    : { cancellationBatchId: batchId, status: "FAILED" as const };
-
-  await db.refundJob.updateMany({ where, data: { status: "PENDING", nextRunAt: new Date() } });
+  // 재시도는 원장 예약을 다시 잡아야 한다(requeueFailedRefundJob). 단건이어도 이 배치의 job 인지 확인한다.
+  const failed = await db.refundJob.findMany({
+    where: {
+      cancellationBatchId: batchId,
+      status: "FAILED",
+      ...(jobIdRaw ? { id: String(jobIdRaw) } : {}),
+    },
+    select: { id: true },
+  });
+  for (const j of failed) {
+    await requeueFailedRefundJob(j.id);
+  }
   await recomputeBatchStatus(batchId);
 
   revalidatePath(`/admin/departure-cancellations/${batchId}`);

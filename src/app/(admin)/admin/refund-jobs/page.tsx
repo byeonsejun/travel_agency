@@ -13,6 +13,14 @@ import {
   TableCell,
 } from "@/shared/ui/table";
 import { requireAdmin } from "@/features/auth/server";
+import { RetryRefundJobButton } from "@/features/admin-refund-retry";
+
+// 재시도 결과 안내(retryRefundJobAction 이 ?retry= 로 돌려준다).
+const RETRY_MESSAGES: Record<string, string> = {
+  requeued: "다시 대기열에 넣었어요. 다음 크론 실행 때 환불을 시도해요.",
+  not_failed: "이미 다른 곳에서 재시도했거나 실패 상태가 아니에요.",
+  exceeds_refundable: "남은 환불 가능액이 모자라 재시도하지 않았어요. 결제·환불 내역을 확인해 주세요.",
+};
 
 
 const STATUS_LABELS: Record<string, string> = {
@@ -107,6 +115,7 @@ function RefundJobTable({ jobs }: { jobs: RefundJobRow[] }) {
           <TableHead>다음 실행</TableHead>
           <TableHead>오류</TableHead>
           <TableHead>생성</TableHead>
+          <TableHead />
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -160,6 +169,9 @@ function RefundJobTable({ jobs }: { jobs: RefundJobRow[] }) {
             <TableCell className="text-xs text-muted-foreground">
               {formatDateTime(job.createdAt)}
             </TableCell>
+            <TableCell>
+              {job.status === "FAILED" && <RetryRefundJobButton jobId={job.id} />}
+            </TableCell>
           </TableRow>
         ))}
       </TableBody>
@@ -168,12 +180,13 @@ function RefundJobTable({ jobs }: { jobs: RefundJobRow[] }) {
 }
 
 type PageProps = {
-  searchParams: Promise<{ status?: string }>;
+  searchParams: Promise<{ status?: string; retry?: string }>;
 };
 
 export default async function AdminRefundJobsPage({ searchParams }: PageProps) {
   await requireAdmin();
-  const { status: rawStatus } = await searchParams;
+  const { status: rawStatus, retry } = await searchParams;
+  const retryMessage = retry ? RETRY_MESSAGES[retry] : undefined;
   const statusFilter = rawStatus && isValidStatus(rawStatus) ? rawStatus : undefined;
 
   const [{ statusCounts }, jobs] = await Promise.all([
@@ -191,6 +204,12 @@ export default async function AdminRefundJobsPage({ searchParams }: PageProps) {
           RefundJob 큐 전체 상태 · 지수 백오프 재시도 현황
         </p>
       </div>
+
+      {retryMessage && (
+        <p role="status" className="rounded-lg border border-border bg-muted px-4 py-3 text-sm text-foreground">
+          {retryMessage}
+        </p>
+      )}
 
       {/* 요약 카드 */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

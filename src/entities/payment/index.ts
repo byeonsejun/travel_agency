@@ -36,6 +36,8 @@ export { handleTossWebhook } from "./api/webhook";
 
 export { refundBooking, refundDiscretionary, refundTraveler, computeCanceledBase } from "./api/refund";
 export { listDueRefundJobs, retryRefundJob } from "./api/refundRetry";
+export { requeueFailedRefundJob } from "./api/requeueRefundJob";
+export type { RequeueResult } from "./api/requeueRefundJob";
 export type { RetryRefundResult } from "./api/refundRetry";
 
 export { buildOrderId } from "./api/orderId";
