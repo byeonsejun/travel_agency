@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { db } from "@/shared/lib/db";
 import { transitionStatusTx } from "./mutations";
 import { InvalidTransitionError } from "../model/transitions";
+import { PAYMENT_HOLD_MINUTES } from "../model/paymentHold";
 
 /**
  * 결제 기한(paymentDueAt)이 지난 미결제 예약 판정. 목록 조회와 트랜잭션 안 재확인이 같은
@@ -13,7 +14,12 @@ import { InvalidTransitionError } from "../model/transitions";
 export function overdueUnpaidWhere(now: Date): Prisma.BookingWhereInput {
   return {
     status: { in: ["RECEIVED", "AWAITING_GROUP", "DEPARTURE_CONFIRMED"] },
-    paymentDueAt: { lt: now },
+    OR: [
+      { paymentDueAt: { lt: now } },
+      // 결제 기한(paymentDueAt)을 기록하기 전에 만든 예약은 기한이 비어 있다. 운영 DB 를 따로
+      // 고치지 않고, 생성 후 점유 시간(30분)이 지났으면 같은 기준으로 만료시킨다.
+      { paymentDueAt: null, createdAt: { lt: new Date(now.getTime() - PAYMENT_HOLD_MINUTES * 60_000) } },
+    ],
     payments: { none: { status: { in: ["PENDING", "PAID"] } } },
   };
 }
@@ -27,7 +33,8 @@ export async function listOverdueUnpaidBookings({
 }): Promise<{ id: string; productId: string }[]> {
   const rows = await db.booking.findMany({
     where: overdueUnpaidWhere(now),
-    orderBy: { paymentDueAt: "asc" },
+    // 기한이 빈 예전 예약도 섞이므로 생성 순으로 오래된 것부터.
+    orderBy: { createdAt: "asc" },
     take: limit,
     select: { id: true, departure: { select: { productId: true } } },
   });
