@@ -122,6 +122,12 @@ async function cancelBookingActionImpl(
           message: "이미 환불 요청이 진행 중입니다. 잠시 후 다시 확인해 주세요",
         };
       }
+      if (err.code === "TRIP_ALREADY_DEPARTED") {
+        return {
+          type: "error",
+          message: "출발일이 지난 여행은 직접 취소할 수 없어요. 고객센터로 문의해 주세요.",
+        };
+      }
       if (err.code === "BOOKING_NOT_REFUNDABLE") {
         return { type: "error", message: "현재 상태에서는 환불할 수 없습니다" };
       }

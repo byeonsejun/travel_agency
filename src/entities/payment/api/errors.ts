@@ -23,6 +23,8 @@ export type PaymentErrorCode =
   | "REFUND_DEFERRED"
   | "PAID_PAYMENT_NOT_FOUND"
   | "BOOKING_NOT_REFUNDABLE"
+  // 출발일이 지난 여행의 고객 셀프 취소 — 관리자 취소만 가능
+  | "TRIP_ALREADY_DEPARTED"
   | "NO_ACTIVE_TRAVELERS"
   | "WEBHOOK_AMOUNT_MISMATCH"
   // 외부 PG(Toss) 통신 에러 → compensateCancel / RefundJob 트리거 판단 기준

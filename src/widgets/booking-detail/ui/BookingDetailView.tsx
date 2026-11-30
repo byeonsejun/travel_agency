@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { isPastDateKst } from "@/shared/lib/kstDate";
 import {
   BookingSummaryCard,
   BookingEventTimeline,
@@ -45,7 +46,11 @@ export async function BookingDetailView({ booking, activeRefundJob }: Props) {
   // 활성 RefundJob 존재 시 cancel 버튼을 숨긴다. 같은 사용자가 동일 booking에
   // 재시도하지 못하게 막아 REFUND_ALREADY_REQUESTED 에러 노출을 사전 차단.
   const refundInFlight = !!activeRefundJob;
-  const cancelable = isCancelableByUser(booking.status) && !refundInFlight;
+  // 출발일이 지난 여행은 셀프 취소 버튼을 보이지 않는다(서버 refundTraveler 가 최종 거절).
+  const cancelable =
+    isCancelableByUser(booking.status) &&
+    !refundInFlight &&
+    !isPastDateKst(booking.departure.departureDate);
 
   // 자가취소 미리보기: PAID 결제 + 출발일로 위약금/환불액을 RSC에서 미리 계산.
   // 실제 동결은 Server Action 실행 시점에 권위 재계산 (spec §6.1).
