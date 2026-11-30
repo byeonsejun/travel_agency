@@ -111,3 +111,15 @@ describe("shouldReturnSeats — 좌석 환원 정책", () => {
     expect(shouldReturnSeats("RECEIVED", "DEPARTURE_CONFIRMED")).toBe(false);
   });
 });
+
+// 결제한 여행이 끝나면 COMPLETED 로 간다. READY(전자 티켓 발급)로 바꾸는 단계가 앱에 없어서,
+// PAID 에서 바로 COMPLETED 로 갈 수 있어야 리뷰 작성 조건(COMPLETED)이 채워진다.
+describe("PAID → COMPLETED", () => {
+  it("허용된다", () => {
+    expect(() => assertTransition("PAID", "COMPLETED")).not.toThrow();
+  });
+  it("COMPLETED 는 취소할 수 없다(종료 상태)", () => {
+    expect(() => assertTransition("COMPLETED", "CANCELED_BY_USER")).toThrow();
+  });
+});
+

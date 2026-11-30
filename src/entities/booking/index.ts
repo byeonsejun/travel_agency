@@ -48,6 +48,9 @@ export {
 export { PAYMENT_HOLD_MINUTES } from "./model/paymentHold";
 export { listOverdueUnpaidBookings, expireUnpaidBooking } from "./api/expireUnpaid";
 
+// 여행 완료 (귀국일 경과 → COMPLETED)
+export { listFinishedTrips, completeFinishedTrip } from "./api/completeTrips";
+
 export {
   getBookingById,
   listMyBookings,

@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   processRumCleanup: vi.fn(),
   processAnalyticsJobBatch: vi.fn(),
   processExpiredBookingHolds: vi.fn(),
+  processFinishedTrips: vi.fn(),
   env: { CRON_SECRET: "x".repeat(32) },
 }));
 vi.mock("@/shared/lib/refund-job/worker", () => ({
@@ -27,6 +28,9 @@ vi.mock("@/shared/lib/analytics-job/worker", () => ({
 }));
 vi.mock("@/shared/lib/booking-hold/worker", () => ({
   processExpiredBookingHolds: mocks.processExpiredBookingHolds,
+}));
+vi.mock("@/shared/lib/booking-complete/worker", () => ({
+  processFinishedTrips: mocks.processFinishedTrips,
 }));
 vi.mock("@/shared/lib/env", () => ({ env: mocks.env }));
 vi.mock("@/shared/lib/observability", () => ({
@@ -52,6 +56,7 @@ describe("GET /api/cron/dispatcher", () => {
     mocks.processRumCleanup.mockResolvedValue({ deleted: 0 });
     mocks.processAnalyticsJobBatch.mockResolvedValue({ processed: 0, succeeded: 0, failed: 0, skipped: 0 });
     mocks.processExpiredBookingHolds.mockResolvedValue({ processed: 0, summary: {} });
+    mocks.processFinishedTrips.mockResolvedValue({ processed: 0, summary: {} });
   });
 
   it("미인증 → 401, 어떤 워커도 미호출", async () => {
@@ -63,7 +68,7 @@ describe("GET /api/cron/dispatcher", () => {
     expect(mocks.processAnalyticsJobBatch).not.toHaveBeenCalled();
   });
 
-  it("인증 통과 → 6개 워커 모두 호출(limit 보존) + 통합 결과", async () => {
+  it("인증 통과 → 7개 워커 모두 호출(limit 보존) + 통합 결과", async () => {
     const res = await GET(req(AUTH));
     expect(res.status).toBe(200);
     expect(mocks.processRefundJobBatch).toHaveBeenCalledWith({ limit: 10 });
@@ -72,8 +77,9 @@ describe("GET /api/cron/dispatcher", () => {
     expect(mocks.processRumCleanup).toHaveBeenCalledTimes(1);
     expect(mocks.processAnalyticsJobBatch).toHaveBeenCalledWith({ limit: 20 });
     expect(mocks.processExpiredBookingHolds).toHaveBeenCalledWith({ limit: 20 });
+    expect(mocks.processFinishedTrips).toHaveBeenCalledWith({ limit: 50 });
     const body = await res.json();
-    expect(body.workers).toHaveLength(6);
+    expect(body.workers).toHaveLength(7);
     expect(body.workers.map((w: { worker: string }) => w.worker)).toEqual([
       "refund",
       "email",
@@ -81,6 +87,7 @@ describe("GET /api/cron/dispatcher", () => {
       "rum-cleanup",
       "analytics",
       "booking-hold",
+      "trip-complete",
     ]);
   });
 

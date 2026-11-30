@@ -13,7 +13,9 @@ export const ALLOWED_TRANSITIONS: Record<BookingStatus, BookingStatus[]> = {
     "CANCELED_BY_AGENCY",
   ],
   DEPARTURE_CONFIRMED: ["PAID", "CANCELED_BY_USER", "CANCELED_BY_AGENCY"],
-  PAID: ["READY", "CANCELED_BY_USER", "CANCELED_BY_AGENCY"],
+  // PAID → COMPLETED: 귀국일이 지나면 완료 워커가 옮긴다. READY(전자 티켓 발급)로 바꾸는 단계가
+  // 앱에 없어서, 예전엔 결제한 예약이 끝내 COMPLETED 가 되지 못해 리뷰를 쓸 수 없었다.
+  PAID: ["READY", "COMPLETED", "CANCELED_BY_USER", "CANCELED_BY_AGENCY"],
   READY: ["COMPLETED", "CANCELED_BY_USER", "CANCELED_BY_AGENCY"],
   COMPLETED: [],
   CANCELED_BY_USER: [],
