@@ -81,23 +81,32 @@ describe("assertPaxCategories", () => {
   const child = new Date("2020-01-01T00:00:00Z");
   it("신고한 성인·아동 수가 생년월일과 맞으면 통과", () => {
     expect(() =>
-      assertPaxCategories({ birthDates: [adult, child], adultCount: 1, childCount: 1, departureDate: dep }),
+      assertPaxCategories({ birthDates: [adult, child], adultCount: 1, childCount: 1, infantCount: 0, departureDate: dep }),
     ).not.toThrow();
   });
   it("성인 생년월일을 아동으로 신고하면 거절한다", () => {
     // 감사 재현: 1985년생 3명을 성인 1·아동 2 로 신고해 2200원(정가 3000원)에 결제됐다.
     expect(() =>
-      assertPaxCategories({ birthDates: [adult, adult, adult], adultCount: 1, childCount: 2, departureDate: dep }),
+      assertPaxCategories({ birthDates: [adult, adult, adult], adultCount: 1, childCount: 2, infantCount: 0, departureDate: dep }),
     ).toThrow(PaxCategoryMismatchError);
   });
   it("아동 생년월일을 성인으로 신고해도 거절한다(요금 구분은 양방향으로 정확해야 함)", () => {
     expect(() =>
-      assertPaxCategories({ birthDates: [adult, child], adultCount: 2, childCount: 0, departureDate: dep }),
+      assertPaxCategories({ birthDates: [adult, child], adultCount: 2, childCount: 0, infantCount: 0, departureDate: dep }),
     ).toThrow(PaxCategoryMismatchError);
   });
-  it("좌석을 차지하는 여행자 중 만 2세 미만이 있으면 거절한다(유아는 따로 신고)", () => {
+  it("영아는 생년월일이 만 2세 미만이고 영아로 신고했을 때만 통과", () => {
+    const infant = new Date("2026-12-01T00:00:00Z");
     expect(() =>
-      assertPaxCategories({ birthDates: [adult, new Date("2026-12-01T00:00:00Z")], adultCount: 1, childCount: 1, departureDate: dep }),
+      assertPaxCategories({ birthDates: [adult, infant], adultCount: 1, childCount: 0, infantCount: 1, departureDate: dep }),
+    ).not.toThrow();
+    // 만 2세 미만을 아동으로 신고 → 거절
+    expect(() =>
+      assertPaxCategories({ birthDates: [adult, infant], adultCount: 1, childCount: 1, infantCount: 0, departureDate: dep }),
+    ).toThrow(PaxCategoryMismatchError);
+    // 아동 나이를 영아로 신고 → 거절
+    expect(() =>
+      assertPaxCategories({ birthDates: [adult, child], adultCount: 1, childCount: 0, infantCount: 1, departureDate: dep }),
     ).toThrow(PaxCategoryMismatchError);
   });
 });

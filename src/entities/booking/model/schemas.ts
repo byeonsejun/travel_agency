@@ -54,8 +54,10 @@ export const CreateBookingSchema = z
       path: ["adultCount"],
     }
   )
+  // 영아도 여행자 한 명으로 저장된다(paxType INFANT, 영아 단가). 환불 원장은 여행자 단가 합이
+  // 결제 금액과 같다는 불변식에 기대므로, 영아 정보가 빠지면 예약이 실패했다.
   .refine(
-    (data) => data.travelers.length === data.adultCount + data.childCount,
+    (data) => data.travelers.length === data.adultCount + data.childCount + data.infantCount,
     {
       message: "여행자 수와 인원 수가 일치하지 않습니다",
       path: ["travelers"],

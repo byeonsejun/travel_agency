@@ -25,24 +25,23 @@ export function derivePaxType(birthDate: Date, departureDate: Date): PaxType {
 }
 
 export class PaxCategoryMismatchError extends Error {
-  constructor(expected: { adult: number; child: number }, infantAged: number) {
+  constructor(expected: { adult: number; child: number; infant: number }) {
     super(
-      infantAged > 0
-        ? "만 2세 미만 여행자는 영아로 신청해 주세요."
-        : `출발일 기준 나이로 보면 성인 ${expected.adult}명, 아동(만 12세 미만) ${expected.child}명이에요. 인원 구분을 다시 확인해 주세요.`,
+      `출발일 기준 나이로 보면 성인 ${expected.adult}명, 아동(만 12세 미만) ${expected.child}명, ` +
+        `영아(만 2세 미만) ${expected.infant}명이에요. 인원 구분을 다시 확인해 주세요.`,
     );
     this.name = "PaxCategoryMismatchError";
   }
 }
 
 /**
- * 좌석을 차지하는 여행자(성인·아동)의 생년월일로 구분을 다시 계산해, 신고한 인원 수와 다르면 거절한다.
- * 영아는 여행자 정보 없이 인원 수로만 받으므로 여기서 확인할 대상이 없다.
+ * 여행자 전원(성인·아동·영아)의 생년월일로 구분을 다시 계산해, 신고한 인원 수와 다르면 거절한다.
  */
 export function assertPaxCategories(input: {
   birthDates: Date[];
   adultCount: number;
   childCount: number;
+  infantCount: number;
   departureDate: Date;
 }): void {
   let adult = 0;
@@ -54,8 +53,8 @@ export function assertPaxCategories(input: {
     else if (t === "CHILD") child++;
     else infant++;
   }
-  if (infant > 0 || adult !== input.adultCount || child !== input.childCount) {
-    throw new PaxCategoryMismatchError({ adult, child }, infant);
+  if (adult !== input.adultCount || child !== input.childCount || infant !== input.infantCount) {
+    throw new PaxCategoryMismatchError({ adult, child, infant });
   }
 }
 
