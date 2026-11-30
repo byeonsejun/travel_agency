@@ -22,19 +22,23 @@ describe("overdueUnpaidWhere", () => {
   it("좌석을 잡은 미결제 상태 + 기한 지남 + 결제 진행 중 아님", () => {
     expect(overdueUnpaidWhere(NOW)).toEqual({
       status: { in: ["RECEIVED", "AWAITING_GROUP", "DEPARTURE_CONFIRMED"] },
-      paymentDueAt: { lt: NOW },
+      OR: [
+        { paymentDueAt: { lt: NOW } },
+        // 결제 기한이 생기기 전에 만든 예약: 생성 후 30분이 지났으면 같은 기준으로 만료
+        { paymentDueAt: null, createdAt: { lt: new Date(NOW.getTime() - 30 * 60_000) } },
+      ],
       payments: { none: { status: { in: ["PENDING", "PAID"] } } },
     });
   });
 });
 
 describe("listOverdueUnpaidBookings", () => {
-  it("기한이 오래된 순으로 limit 만큼 id·productId 를 돌려준다", async () => {
+  it("오래된 예약 순으로 limit 만큼 id·productId 를 돌려준다", async () => {
     mocks.db.booking.findMany.mockResolvedValue([{ id: "b1", departure: { productId: "p1" } }]);
     const res = await listOverdueUnpaidBookings({ limit: 20, now: NOW });
     expect(res).toEqual([{ id: "b1", productId: "p1" }]);
     expect(mocks.db.booking.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: overdueUnpaidWhere(NOW), orderBy: { paymentDueAt: "asc" }, take: 20 }),
+      expect.objectContaining({ where: overdueUnpaidWhere(NOW), orderBy: { createdAt: "asc" }, take: 20 }),
     );
   });
 });
