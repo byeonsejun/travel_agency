@@ -38,5 +38,10 @@ export async function GET(req: Request) {
     update: {},
   });
 
-  return NextResponse.redirect(new URL(returnTo, req.url));
+  // 마지막 방어선: 실제로 풀린 주소가 같은 origin 이 아니면 홈으로 보낸다.
+  const target = new URL(returnTo, req.url);
+  if (target.origin !== url.origin) {
+    return NextResponse.redirect(new URL("/", req.url));
+  }
+  return NextResponse.redirect(target);
 }
