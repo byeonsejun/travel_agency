@@ -74,9 +74,9 @@ export function CheckoutForm({
   const [checkedTerms, setCheckedTerms] = useState<Set<string>>(new Set());
   const [notes, setNotes] = useState("");
 
-  // 인원 변경 시 여행자 배열 동기화
-  function syncTravelers(adult: number, child: number) {
-    const total = adult + child;
+  // 인원 변경 시 여행자 배열 동기화 — 영아도 여행자 정보를 입력한다(좌석은 차감하지 않음).
+  function syncTravelers(adult: number, child: number, infant: number) {
+    const total = adult + child + infant;
     setTravelers((prev) => {
       if (prev.length === total) return prev;
       if (prev.length < total) {
@@ -87,19 +87,24 @@ export function CheckoutForm({
   }
 
   function changeAdult(delta: number) {
-    const next = Math.max(1, Math.min(9 - childCount, adultCount + delta));
+    const next = Math.max(1, Math.min(9 - childCount - infantCount, adultCount + delta));
+    // 영아는 성인 수를 넘을 수 없다 — 성인을 줄이면 영아도 같이 줄인다.
+    const nextInfant = Math.min(infantCount, next);
     setAdultCount(next);
-    syncTravelers(next, childCount);
+    setInfantCount(nextInfant);
+    syncTravelers(next, childCount, nextInfant);
   }
 
   function changeChild(delta: number) {
-    const next = Math.max(0, Math.min(9 - adultCount, childCount + delta));
+    const next = Math.max(0, Math.min(9 - adultCount - infantCount, childCount + delta));
     setChildCount(next);
-    syncTravelers(adultCount, next);
+    syncTravelers(adultCount, next, infantCount);
   }
 
   function changeInfant(delta: number) {
-    setInfantCount((prev) => Math.max(0, Math.min(adultCount, prev + delta)));
+    const next = Math.max(0, Math.min(adultCount, 9 - adultCount - childCount, infantCount + delta));
+    setInfantCount(next);
+    syncTravelers(adultCount, childCount, next);
   }
 
   function updateTraveler(idx: number, field: keyof TravelerRow, value: string) {
@@ -203,11 +208,11 @@ export function CheckoutForm({
 
         {(
           [
-            { label: "성인", count: adultCount, change: changeAdult, hint: `${priceAdult.toLocaleString("ko-KR")}원` },
-            { label: "아동", count: childCount, change: changeChild, hint: `${priceChild.toLocaleString("ko-KR")}원` },
-            { label: "영아 (좌석 미차감)", count: infantCount, change: changeInfant, hint: `${priceInfant.toLocaleString("ko-KR")}원` },
+            { label: "성인 (만 12세 이상)", name: "성인", count: adultCount, change: changeAdult, hint: `${priceAdult.toLocaleString("ko-KR")}원` },
+            { label: "아동 (만 2~11세)", name: "아동", count: childCount, change: changeChild, hint: `${priceChild.toLocaleString("ko-KR")}원` },
+            { label: "영아 (만 2세 미만, 좌석 미차감)", name: "영아", count: infantCount, change: changeInfant, hint: `${priceInfant.toLocaleString("ko-KR")}원` },
           ] as const
-        ).map(({ label, count, change, hint }) => (
+        ).map(({ label, name, count, change, hint }) => (
           <div key={label} className="flex items-center justify-between rounded-lg border border-border bg-muted px-4 py-3">
             <div>
               <span className="text-sm font-medium text-muted-foreground">{label}</span>
@@ -217,7 +222,7 @@ export function CheckoutForm({
               <button
                 type="button"
                 onClick={() => change(-1)}
-                aria-label={`${label} 줄이기`}
+                aria-label={`${name} 줄이기`}
                 className="flex h-7 w-7 items-center justify-center rounded-full border border-input text-muted-foreground hover:bg-muted disabled:opacity-40"
                 disabled={isPending}
               >
@@ -227,7 +232,7 @@ export function CheckoutForm({
               <button
                 type="button"
                 onClick={() => change(1)}
-                aria-label={`${label} 늘리기`}
+                aria-label={`${name} 늘리기`}
                 className="flex h-7 w-7 items-center justify-center rounded-full border border-input text-muted-foreground hover:bg-muted disabled:opacity-40"
                 disabled={isPending || adultCount + childCount >= maxSeats}
               >
@@ -241,6 +246,9 @@ export function CheckoutForm({
       {/* ── 여행자 정보 ── */}
       <section className="space-y-4">
         <h2 className="font-semibold text-foreground">여행자 정보</h2>
+        <p className="text-xs text-muted-foreground">
+          영아를 포함해 함께 가는 모든 분의 정보를 입력해 주세요. 나이는 출발일 기준 만 나이로 확인해요.
+        </p>
         {travelers.map((t, idx) => (
           <fieldset key={idx} className="rounded-xl border border-border bg-card p-4">
             <legend className="px-1 text-sm font-medium text-muted-foreground">

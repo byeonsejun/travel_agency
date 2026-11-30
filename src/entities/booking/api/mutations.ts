@@ -37,6 +37,7 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
     birthDates: data.travelers.map((t) => t.birthDate),
     adultCount: data.adultCount,
     childCount: data.childCount,
+    infantCount: data.infantCount,
     departureDate: departure.departureDate,
   });
 

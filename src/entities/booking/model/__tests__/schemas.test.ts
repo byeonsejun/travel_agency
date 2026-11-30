@@ -60,7 +60,8 @@ describe("CreateBookingSchema", () => {
     childCount: 1,
     infantCount: 1,
     expectedTotalPrice: 270_000,
-    travelers: [validTraveler, validTraveler, validTraveler],
+    // 영아도 여행자 정보를 입력한다(성인 2 + 아동 1 + 영아 1 = 4명).
+    travelers: [validTraveler, validTraveler, validTraveler, validTraveler],
     termKeys: ["standard_overseas_v1"],
   };
 
@@ -90,6 +91,14 @@ describe("CreateBookingSchema", () => {
       childCount: 5,
       infantCount: 1,
       travelers: Array(10).fill(validTraveler),
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("영아를 빼고 성인+아동 수만큼만 여행자를 보내면 거부(영아도 여행자 정보 필요)", () => {
+    const result = CreateBookingSchema.safeParse({
+      ...validInput,
+      travelers: [validTraveler, validTraveler, validTraveler],
     });
     expect(result.success).toBe(false);
   });
