@@ -52,6 +52,13 @@ describe("CheckoutFormSchema", () => {
     expect(paths).toContain("infantCount");
   });
 
+  it("영아가 있으면 여행자 정보도 영아 수만큼 더 필요하다", () => {
+    const ok = CheckoutFormSchema.safeParse({ ...validBase, adultCount: 1, infantCount: 1, travelers: [validTraveler, validTraveler] });
+    const missing = CheckoutFormSchema.safeParse({ ...validBase, adultCount: 1, infantCount: 1, travelers: [validTraveler] });
+    expect(ok.success).toBe(true);
+    expect(missing.success).toBe(false);
+  });
+
   it("travelers.length ≠ adultCount + childCount → fail", () => {
     // adult=2 지만 traveler 1명
     const result = CheckoutFormSchema.safeParse({

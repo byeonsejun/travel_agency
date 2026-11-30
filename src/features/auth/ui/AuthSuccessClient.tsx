@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { safeCallbackPath } from "@/shared/lib/security";
 
 interface Props {
   callbackUrl: string;
@@ -52,7 +53,7 @@ export function AuthSuccessClient({ callbackUrl }: Props) {
             탭이 자동으로 닫히지 않으면 직접 닫아 주세요.
           </p>
           <a
-            href={callbackUrl}
+            href={safeCallbackPath(callbackUrl)}
             className="block text-sm text-blue-600 hover:underline"
           >
             이 창에서 계속하기 →

@@ -14,6 +14,7 @@ import {
 import { withRateLimitAction } from "@/shared/lib/rate-limit";
 
 import { MAX_REVIEW_PHOTOS } from "../model/photoSlots";
+import { isIssuedPhotoPath } from "../model/photoPath";
 
 // ───────────────────────────────────────────────────────────────────────────
 // Input schemas — 클라이언트 신뢰 0. 모든 외부 입력은 본 schema 통과 후에만 사용.
@@ -29,11 +30,11 @@ const SignInputSchema = z.object({
   photoMetas: z.array(PhotoMetaSchema).max(MAX_REVIEW_PHOTOS),
 });
 
-// pendingReviewId 는 server 가 발급한 식별자라 정확한 포맷 제약 대신 길이 범위로
-// 가드. UUID(36) / cuid(~25) / nanoid 등 어떤 형식이든 수용.
+// pendingReviewId 는 signReviewPhotoUploads 가 crypto.randomUUID() 로 발급한다. 형식을 UUID 로 묶어
+// 경로 조작에 쓸 여지를 없앤다.
 const SubmitInputSchema = z
   .object({
-    pendingReviewId: z.string().min(20).max(64),
+    pendingReviewId: z.string().uuid(),
     bookingId: z.string().cuid(),
     paths: z
       .array(
@@ -206,9 +207,8 @@ async function submitReviewImpl(input: {
   }
   const { pendingReviewId, bookingId, rating, content, paths } = parsed.data;
 
-  // path 변조 가드 — 모든 path 가 pendingReviewId 디렉터리 하위인지 확인.
-  const expectedPrefix = `review-photos/${pendingReviewId}/`;
-  if (paths.some((p) => !p.path.startsWith(expectedPrefix))) {
+  // path 변조 가드 — 모든 path 가 발급한 슬롯 경로와 정확히 같은지 확인("../" 우회 차단).
+  if (paths.some((p) => !isIssuedPhotoPath(p.path, pendingReviewId, p.order))) {
     return { ok: false, error: "INVALID" };
   }
 

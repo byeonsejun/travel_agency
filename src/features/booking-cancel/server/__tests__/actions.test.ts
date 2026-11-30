@@ -226,6 +226,16 @@ describe("cancelBookingAction", () => {
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 
+  it("TRIP_ALREADY_DEPARTED는 출발 후 셀프 취소 불가 안내", async () => {
+    mockOwned({ paid: true });
+    mocks.refundBooking.mockRejectedValueOnce(new PaymentError("TRIP_ALREADY_DEPARTED"));
+    const res = await cancelBookingAction(null, { bookingId: BOOKING_ID, reason: "일정 변경" });
+    expect(res).toEqual({
+      type: "error",
+      message: "출발일이 지난 여행은 직접 취소할 수 없어요. 고객센터로 문의해 주세요.",
+    });
+  });
+
   it("PAID_PAYMENT_NOT_FOUND은 사용자 친화 메시지", async () => {
     mockOwned({ paid: true });
     mocks.refundBooking.mockRejectedValueOnce(

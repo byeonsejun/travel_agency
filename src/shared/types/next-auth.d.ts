@@ -14,5 +14,7 @@ declare module "next-auth/jwt" {
   interface JWT {
     id?: string;
     role?: UserRole;
+    /** 마지막으로 DB 의 User.role 을 확인한 시각(ms). features/auth/server/jwtRole 참고. */
+    roleCheckedAt?: number;
   }
 }

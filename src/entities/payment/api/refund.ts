@@ -22,6 +22,7 @@ import { metrics, captureException } from "@/shared/lib/observability";
 import { PaymentError } from "./errors";
 import { computePenalty, getTiersBySnapshot } from "@/entities/penalty-policy";
 import { reserveRefund } from "./ledger";
+import { isPastDateKst } from "@/shared/lib/kstDate";
 import { REFUNDABLE_PAYMENT_STATUSES, refundableAmount } from "../model/refundable";
 import {
   discretionaryKey,
@@ -292,6 +293,12 @@ export async function refundTraveler(input: TravelerCancelInput): Promise<void> 
   if (!booking) throw new PaymentError("BOOKING_NOT_FOUND");
   if (!["PAID", "READY"].includes(booking.status)) {
     throw new PaymentError("BOOKING_NOT_REFUNDABLE", { current: booking.status });
+  }
+  // 고객 셀프 취소는 출발일까지만. 출발일이 지나면(다음 날부터) PG 호출 전에 거절한다.
+  // 예전엔 예약 상태만 봐서, 다녀온 여행을 셀프 취소해 위약금 마지막 구간(50%)만큼 환불받았다.
+  // 출발 당일은 위약금 정책대로 두고, 관리자(admin:)·시스템 취소는 그대로 허용한다.
+  if (input.actor.startsWith("user:") && isPastDateKst(booking.departure.departureDate)) {
+    throw new PaymentError("TRIP_ALREADY_DEPARTED");
   }
 
   // 보류 중인 여행자 환불(job 에 연결됐지만 아직 정산 전)이 있으면 새 환불을 받지 않는다.

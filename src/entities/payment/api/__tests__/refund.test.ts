@@ -304,6 +304,31 @@ describe("refundBooking", () => {
     expect(mocks.tx.refundJob.create).not.toHaveBeenCalled();
   });
 
+  // ── 출발일이 지난 여행의 고객 셀프 취소 거절 ──────────────────
+  it("출발일이 지난 예약은 고객(user:) 취소를 PG 호출 전에 거절한다", async () => {
+    // 보안 감사 booking-cancel:post-departure-self-refund — 다녀온 여행을 셀프 취소해 50%를 환불받았다.
+    mocks.db.booking.findUnique.mockReset();
+    mocks.db.booking.findUnique
+      .mockResolvedValueOnce(mockBookingForWrapper)
+      .mockResolvedValueOnce({ ...mockPaidBookingFull, departure: { departureDate: futureDateUtcMidnight(-5) } });
+
+    await expect(
+      refundBooking({ bookingId: BOOKING_ID, actor: "user:test123", applyPenalty: true })
+    ).rejects.toMatchObject({ code: "TRIP_ALREADY_DEPARTED" });
+    expect(mocks.tx.refundJob.create).not.toHaveBeenCalled();
+    expect(mocks.tossClient.cancel).not.toHaveBeenCalled();
+  });
+
+  it("출발일이 지나도 관리자(admin:) 취소는 그대로 진행한다", async () => {
+    mocks.db.booking.findUnique.mockReset();
+    mocks.db.booking.findUnique
+      .mockResolvedValueOnce(mockBookingForWrapper)
+      .mockResolvedValueOnce({ ...mockPaidBookingFull, departure: { departureDate: futureDateUtcMidnight(-5) } });
+
+    await refundBooking({ bookingId: BOOKING_ID, actor: "admin:a1", applyPenalty: false });
+    expect(mocks.tossClient.cancel).toHaveBeenCalled();
+  });
+
   // ── 시나리오 2: READY booking + admin actor → CANCELED_BY_AGENCY ─
   it("READY booking + admin actor: CANCELED_BY_AGENCY 전이", async () => {
     mocks.db.booking.findUnique

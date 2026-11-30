@@ -19,7 +19,8 @@ export const CheckoutFormSchema = z
     message: "총 인원은 9명을 초과할 수 없습니다",
     path: ["adultCount"],
   })
-  .refine((d) => d.travelers.length === d.adultCount + d.childCount, {
+  // 영아도 여행자 정보(이름·생년월일·여권)를 입력한다 — entities/booking CreateBookingSchema 와 같은 규칙.
+  .refine((d) => d.travelers.length === d.adultCount + d.childCount + d.infantCount, {
     message: "여행자 수와 인원 수가 일치하지 않습니다",
     path: ["travelers"],
   });
