@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { assignPaxTypes } from "../paxAssignment";
+import { assignPaxTypes, derivePaxType, assertPaxCategories, PaxCategoryMismatchError } from "../paxAssignment";
 
 const prices = { priceAdult: 1000, priceChild: 600, priceInfant: 0 };
 
@@ -56,5 +56,48 @@ describe("assignPaxTypes", () => {
         totalPrice: 1600,
       })
     ).toThrow(/count mismatch/i);
+  });
+});
+
+// 출발일 기준 만 나이: 만 12세 미만 아동, 만 2세 미만 유아 (보안 감사 checkout:createBooking:client-asserted-pax-category)
+describe("derivePaxType", () => {
+  const dep = new Date("2027-06-01T00:00:00Z");
+  it("출발일에 만 12세가 되면 성인, 하루 모자라면 아동", () => {
+    expect(derivePaxType(new Date("2015-06-01T00:00:00Z"), dep)).toBe("ADULT");
+    expect(derivePaxType(new Date("2015-06-02T00:00:00Z"), dep)).toBe("CHILD");
+  });
+  it("출발일에 만 2세가 되면 아동, 하루 모자라면 유아", () => {
+    expect(derivePaxType(new Date("2025-06-01T00:00:00Z"), dep)).toBe("CHILD");
+    expect(derivePaxType(new Date("2025-06-02T00:00:00Z"), dep)).toBe("INFANT");
+  });
+  it("성인 생년월일은 성인", () => {
+    expect(derivePaxType(new Date("1985-01-01T00:00:00Z"), dep)).toBe("ADULT");
+  });
+});
+
+describe("assertPaxCategories", () => {
+  const dep = new Date("2027-06-01T00:00:00Z");
+  const adult = new Date("1985-01-01T00:00:00Z");
+  const child = new Date("2020-01-01T00:00:00Z");
+  it("신고한 성인·아동 수가 생년월일과 맞으면 통과", () => {
+    expect(() =>
+      assertPaxCategories({ birthDates: [adult, child], adultCount: 1, childCount: 1, departureDate: dep }),
+    ).not.toThrow();
+  });
+  it("성인 생년월일을 아동으로 신고하면 거절한다", () => {
+    // 감사 재현: 1985년생 3명을 성인 1·아동 2 로 신고해 2200원(정가 3000원)에 결제됐다.
+    expect(() =>
+      assertPaxCategories({ birthDates: [adult, adult, adult], adultCount: 1, childCount: 2, departureDate: dep }),
+    ).toThrow(PaxCategoryMismatchError);
+  });
+  it("아동 생년월일을 성인으로 신고해도 거절한다(요금 구분은 양방향으로 정확해야 함)", () => {
+    expect(() =>
+      assertPaxCategories({ birthDates: [adult, child], adultCount: 2, childCount: 0, departureDate: dep }),
+    ).toThrow(PaxCategoryMismatchError);
+  });
+  it("좌석을 차지하는 여행자 중 만 2세 미만이 있으면 거절한다(유아는 따로 신고)", () => {
+    expect(() =>
+      assertPaxCategories({ birthDates: [adult, new Date("2026-12-01T00:00:00Z")], adultCount: 1, childCount: 1, departureDate: dep }),
+    ).toThrow(PaxCategoryMismatchError);
   });
 });
