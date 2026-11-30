@@ -1,12 +1,16 @@
 import { db } from "@/shared/lib/db";
 import type { WishlistItemWithProduct } from "../model/types";
 
+// 상품 상세(getProductById)와 같은 공개 기준: DRAFT 만 숨긴다(판매 종료 CLOSED 는 보임).
+// 공개했다가 DRAFT 로 되돌린 상품의 수정 중 내용이 위시리스트로 새지 않게 한다.
+const VISIBLE_PRODUCT = { status: { not: "DRAFT" as const } };
+
 // 마이페이지용. 최신 찜 순으로 Product 카드 데이터를 함께 조인.
 export async function listMyWishlist(
   userId: string
 ): Promise<WishlistItemWithProduct[]> {
   const rows = await db.wishlist.findMany({
-    where: { userId },
+    where: { userId, product: VISIBLE_PRODUCT },
     orderBy: { createdAt: "desc" },
     select: {
       productId: true,
@@ -40,7 +44,7 @@ export async function getMyWishlistProductIds(
   userId: string
 ): Promise<Set<string>> {
   const rows = await db.wishlist.findMany({
-    where: { userId },
+    where: { userId, product: VISIBLE_PRODUCT },
     select: { productId: true },
   });
   return new Set(rows.map((r) => r.productId));
@@ -62,5 +66,5 @@ export async function isInWishlist(
 // 하므로 매 mount 시 fresh. toggleWishlistAction 의 revalidatePath(returnTo)
 // 후 island 가 다음 mount 때 자동 동기화 → 별도 캐시 태깅 불필요.
 export async function countMyWishlist(userId: string): Promise<number> {
-  return db.wishlist.count({ where: { userId } });
+  return db.wishlist.count({ where: { userId, product: VISIBLE_PRODUCT } });
 }
