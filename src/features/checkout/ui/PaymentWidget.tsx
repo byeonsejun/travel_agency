@@ -53,6 +53,8 @@ export function PaymentWidget({
         orderId,
         amount: String(amount),
       });
+      // 토스 결제창이 successUrl 로 보내는 것과 같게 전체 페이지 이동으로 흉내 낸다(router.push 아님)
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
       window.location.assign(
         `/bookings/${bookingId}/success?${params.toString()}`,
       );
