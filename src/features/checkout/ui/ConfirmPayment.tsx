@@ -12,63 +12,49 @@ type Props = {
   amount: number; // 원 단위 정수
 };
 
+type ConfirmResult = { ok: boolean; status: number; data: { status?: string; failureMessage?: string; error?: string } };
+
 export function ConfirmPayment({ bookingId, paymentKey, orderId, amount }: Props) {
   const router = useRouter();
-  const calledRef = useRef(false); // single-flight: D4 — 멱등 백엔드지만 클라에서도 이중 호출 차단
+  // single-flight: 승인 요청은 컴포넌트당 한 번만 보낸다(D4 — 백엔드도 멱등).
+  // 효과가 정리 → 다시 실행되면(React StrictMode, <Activity> 숨김 → 다시 보임) 새로 보내지 않고
+  // 이미 보낸 요청을 이어받는다. 예전에는 정리 때 요청을 abort 하고 다시 실행된 쪽은 "이미 보냄"으로
+  // 건너뛰어, 화면이 "결제를 확인하는 중"에서 멈췄다. abort 해도 서버의 승인은 멈추지 않으므로 끊지 않는다
+  const requestRef = useRef<Promise<ConfirmResult> | null>(null);
   const [state, setState] = useState<ConfirmState>("pending");
 
   useEffect(() => {
-    // calledRef 가드: React StrictMode 이중 실행 + 의존성 변경 시 재호출 방어
-    if (calledRef.current) return;
-    calledRef.current = true;
-
-    const ac = new AbortController();
     let cancelled = false;
 
-    async function runConfirm() {
-      try {
-        const res = await fetch("/api/payments/confirm", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ paymentKey, orderId, amount }),
-          signal: ac.signal,
-        });
+    requestRef.current ??= fetch("/api/payments/confirm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ paymentKey, orderId, amount }),
+    }).then(async (res) => ({ ok: res.ok, status: res.status, data: await res.json().catch(() => ({})) }));
 
-        if (cancelled) return; // unmount 후 setState 금지 (Frontend R2-5)
-
-        const data: { status?: string; failureMessage?: string; error?: string } =
-          await res.json().catch(() => ({}));
-
-        if (cancelled) return;
-
-        if (res.ok && data.status === "PAID") {
+    requestRef.current.then(
+      ({ ok, status, data }) => {
+        if (cancelled) return; // unmount 후 setState · 이동 금지 (Frontend R2-5)
+        if (ok && data.status === "PAID") {
           setState("success");
           router.replace(`/bookings/${bookingId}`);
         } else {
-          const reason =
-            data.failureMessage ?? data.error ?? `HTTP ${res.status}`;
+          const reason = data.failureMessage ?? data.error ?? `HTTP ${status}`;
           setState("failed");
-          router.replace(
-            `/bookings/${bookingId}/failed?reason=${encodeURIComponent(reason)}`
-          );
+          router.replace(`/bookings/${bookingId}/failed?reason=${encodeURIComponent(reason)}`);
         }
-      } catch (err) {
-        // AbortError: unmount 시 정상 정리 — 사용자 이탈로 간주, 추가 처리 불필요
-        if (cancelled || (err instanceof Error && err.name === "AbortError")) return;
+      },
+      () => {
+        if (cancelled) return;
         setState("failed");
-        router.replace(
-          `/bookings/${bookingId}/failed?reason=${encodeURIComponent("결제 승인 오류")}`
-        );
-      }
-    }
-
-    runConfirm();
+        router.replace(`/bookings/${bookingId}/failed?reason=${encodeURIComponent("결제 승인 오류")}`);
+      },
+    );
 
     return () => {
-      cancelled = true; // unmount 후 setState 방지 (Frontend R2-5)
-      ac.abort();       // 진행 중 fetch 정리 (Frontend R2-2)
+      cancelled = true; // 결과만 버린다. 요청은 끊지 않는다(위 주석)
     };
-  }, [bookingId, paymentKey, orderId, amount, router]); // exhaustive deps, calledRef가 재실행 방지
+  }, [bookingId, paymentKey, orderId, amount, router]);
 
   return (
     <div className="flex flex-col items-center justify-center gap-4 py-16 text-center">
