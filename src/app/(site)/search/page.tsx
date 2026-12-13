@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { buildPageMetadata } from "@/shared/lib/seo";
 import { ProductCard, toGa4ItemInput } from "@/entities/product";
-import { searchProducts, SearchBox, SearchChips, ClarifyingChips } from "@/features/search";
+import { searchProducts, SearchBox, SearchChips, ClarifyingChips, UnmatchedPlacesNotice } from "@/features/search";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { CompassLoader } from "@/shared/ui/CompassLoader";
 import { TrackEvent } from "@/shared/ui/TrackEvent";
@@ -23,7 +23,7 @@ type SearchPageProps = {
 };
 
 async function SearchResults({ q }: { q: string }) {
-  const { results, chips } = await searchProducts(q);
+  const { results, chips, unmatchedPlaces } = await searchProducts(q);
   // GA4 search — SearchBox 제출뿐 아니라 칩 클릭·URL 직접 진입까지 "결과를 본 검색"을 단일 지점에서 수집.
   const searchEvent = buildSearch(q);
 
@@ -36,6 +36,8 @@ async function SearchResults({ q }: { q: string }) {
           dedupeKey={`search-results:${q}`}
         />
       )}
+      {/* 없는 여행지 안내는 칩보다 먼저 — 결과가 "그 여행지 상품"이 아니라는 걸 가장 먼저 알린다 */}
+      {results.length > 0 && <UnmatchedPlacesNotice places={unmatchedPlaces} />}
       <ClarifyingChips chips={chips} query={q} />
       {results.length === 0 ? (
         <EmptyState

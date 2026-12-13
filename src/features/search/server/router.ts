@@ -3,8 +3,9 @@
  *
  * 분기: **`env.NODE_ENV !== "production"` 한 줄** (feedback_dev_external_io).
  *  - 비-프로덕션: 규칙 기반 추출기. 외부 호출·비용 0, 결정론.
- *  - 프로덕션: Anthropic(Claude Haiku) 구조화 JSON → parseRoutedQuery 폴백.
- *    타임아웃·Zod 파싱·실패 시 cleanedQuery=q 폴백 (Backend R7 / D7).
+ *  - 프로덕션: Anthropic(Claude Haiku) 구조화 JSON → parseRoutedQuery.
+ *    타임아웃·API 오류·JSON/Zod 파싱 실패 시 규칙 추출기로 폴백 (Backend R7 / D7).
+ *    (예전엔 cleanedQuery=q 로 떨어져, 실패하면 금액·기간 필터가 통째로 사라졌다.)
  *
  * 서버 전용(LLM 키·호출). features → entities/product barrel만 의존.
  */
@@ -13,6 +14,7 @@ import { env } from "@/shared/lib/env";
 import { expandGeoTerms } from "@/entities/product";
 import {
   parseRoutedQuery,
+  RoutedQuerySchema,
   type RoutedQuery,
 } from "../model/schemas";
 import type { ThemeKeywordsMap } from "@/shared/lib/tags";
@@ -97,10 +99,27 @@ export function ruleBasedRoute(q: string): RoutedQuery {
 const LLM_SYSTEM_PROMPT =
   "너는 여행 검색 쿼리 분석기다. 사용자 한국어 자연어를 JSON으로만 응답한다. " +
   '형식: {"priceMax"?:number(원),"durationNights"?:{"min"?:number,"max"?:number},' +
-  '"themeTags"?:string[],"cleanedQuery":string}. ' +
+  '"themeTags"?:string[],"places"?:string[],"cleanedQuery":string}. ' +
+  "places는 사용자가 이름을 댄 여행지(도시·국가·지역·섬) 고유명사만, 쓴 그대로. " +
+  "활동·테마·분위기(온천, 크루즈, 휴양 등)는 넣지 말고, 없으면 생략. " +
   "cleanedQuery는 임베딩용 정제 문장. 코드블록·설명 금지, JSON만.";
 
-/** 프로덕션 LLM 경로 — 타임아웃·Zod 파싱·실패 폴백 (Backend R7). */
+/**
+ * 응답 텍스트에서 JSON 객체를 꺼낸다. Haiku 는 "코드블록 금지" 지시에도 ```json 펜스로 감싸고
+ * (2026-12 실측 22/22), 가끔 앞뒤에 설명을 붙인다 → 첫 '{' 부터 마지막 '}' 까지만 파싱.
+ */
+export function extractJsonObject(text: string): unknown {
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start === -1 || end <= start) return null;
+  try {
+    return JSON.parse(text.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+}
+
+/** 프로덕션 LLM 경로 — 타임아웃·API 오류·파싱 실패는 규칙 추출기로 폴백 (Backend R7). */
 async function llmRoute(q: string): Promise<RoutedQuery> {
   try {
     const res = await fetch("https://api.anthropic.com/v1/messages", {
@@ -118,27 +137,47 @@ async function llmRoute(q: string): Promise<RoutedQuery> {
       }),
       signal: AbortSignal.timeout(5000),
     });
-    if (!res.ok) return parseRoutedQuery(null, q);
+    if (!res.ok) return ruleBasedRoute(q);
     const data: unknown = await res.json();
     const text =
       (data as { content?: Array<{ text?: string }> }).content?.[0]?.text ?? "";
-    let raw: unknown;
-    try {
-      raw = JSON.parse(text);
-    } catch {
-      raw = null;
-    }
+    const raw = extractJsonObject(text);
+    if (raw === null || !RoutedQuerySchema.safeParse(raw).success) return ruleBasedRoute(q);
     return parseRoutedQuery(raw, q);
   } catch {
-    // 타임아웃·네트워크 오류 등 — 라우터가 깨져도 검색은 항상 가능 (D7).
-    return parseRoutedQuery(null, q);
+    // 타임아웃·네트워크 오류 등 — 라우터가 깨져도 검색은 항상 가능하고, 금액·기간은 규칙으로 지킨다 (D7).
+    return ruleBasedRoute(q);
   }
 }
 
+/** 상품 태그로 쓰이는 정규 태그 집합(THEME_KEYWORDS 의 값). */
+const KNOWN_THEME_TAGS: ReadonlySet<string> = new Set(Object.values(THEME_KEYWORDS));
+
+/**
+ * Claude 결과와 규칙 추출 결과를 합친다.
+ * - themeTags: Claude 는 "가족여행"·"조용함"처럼 상품 태그에 없는 말을 지어내므로 아는 태그만 남기고,
+ *   규칙 추출기가 찾은 태그를 더한다(아는 태그가 없으면 undefined — 테마 가산점 비활성).
+ * - 금액·기간: Claude 값 우선, 빠뜨렸으면 규칙 값.
+ */
+function mergeWithRules(llm: RoutedQuery, rules: RoutedQuery): RoutedQuery {
+  const tags = new Set(rules.themeTags ?? []);
+  for (const t of llm.themeTags ?? []) {
+    const tag = t.replace(/^#/, "").trim();
+    if (KNOWN_THEME_TAGS.has(tag)) tags.add(tag);
+  }
+  return {
+    ...llm,
+    priceMax: llm.priceMax ?? rules.priceMax,
+    durationNights: llm.durationNights ?? rules.durationNights,
+    themeTags: tags.size > 0 ? [...tags] : undefined,
+  };
+}
+
 export async function routeQuery(q: string): Promise<RoutedQuery> {
-  if (env.NODE_ENV !== "production") return ruleBasedRoute(q);
+  const rules = ruleBasedRoute(q);
+  if (env.NODE_ENV !== "production") return rules;
+  const routed = mergeWithRules(await llmRoute(q), rules);
   // geo는 결정론적 사전 지식 — LLM 환각에 맡기지 않고 항상 덮어쓴다.
-  const routed = await llmRoute(q);
   const geo = expandGeoTerms(q);
   return { ...routed, geoTerms: geo.length > 0 ? geo : undefined };
 }

@@ -6,21 +6,25 @@
  */
 import { cacheGet, cacheSet } from "@/shared/lib/cache";
 import { getEmbeddingProvider } from "@/shared/lib/embedding";
-import { searchProductsByVector } from "@/entities/product";
+import { expandGeoTerms, searchProductsByVector } from "@/entities/product";
 import type { SearchResultCard } from "@/entities/product";
 import { auth } from "@/features/auth/server";
 import { withRateLimitAction } from "@/shared/lib/rate-limit";
 import { routeQuery } from "./router";
 import { shouldRerank, rerankCandidates } from "./rerank";
 import { buildClarifyingChips, type ClarifyingChip } from "../model/clarifyingChips";
+import { findUnmatchedPlaces } from "../model/unmatchedPlaces";
 
 const CACHE_TTL_SECONDS = 60 * 60;
 // v2: 반환 shape이 SearchResultCard[] → {results,chips}로 바뀌어 키를 bump.
-const CACHE_KEY_PREFIX = "search:v2:";
+// v3: unmatchedPlaces 추가.
+const CACHE_KEY_PREFIX = "search:v3:";
 
 export interface SearchResponse {
   results: SearchResultCard[];
   chips: ClarifyingChip[];
+  /** 사용자가 이름을 댄 여행지 중 결과 어디에도 없는 곳. 결과 위에 "그 상품은 없다"고 안내한다. */
+  unmatchedPlaces: string[];
 }
 
 async function searchProductsImpl(q: string): Promise<SearchResponse> {
@@ -54,7 +58,9 @@ async function searchProductsImpl(q: string): Promise<SearchResponse> {
     : hybrid;
   const chips = buildClarifyingChips(routed, normalized);
 
-  const response: SearchResponse = { results, chips };
+  const unmatchedPlaces = findUnmatchedPlaces(routed.places, results, expandGeoTerms);
+
+  const response: SearchResponse = { results, chips, unmatchedPlaces };
   await cacheSet(cacheKey, response, CACHE_TTL_SECONDS);
   return response;
 }
