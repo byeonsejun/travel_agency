@@ -29,6 +29,7 @@ vi.mock("@/shared/lib/embedding", () => ({
 }));
 vi.mock("@/entities/product", () => ({
   searchProductsByVector: mocks.searchProductsByVector,
+  expandGeoTerms: () => [],
 }));
 vi.mock("../router", () => ({ routeQuery: mocks.routeQuery }));
 vi.mock("next/headers", () => ({
@@ -57,7 +58,7 @@ const ROUTED = {
   geoTerms: ["발리"],
   cleanedQuery: "동남아 휴양",
 };
-const CARDS = [{ id: "p1", title: "발리", score: 0.9 }];
+const CARDS = [{ id: "p1", title: "발리", destination: "발리, 인도네시아", score: 0.9 }];
 const RESPONSE = { results: CARDS, chips: [] as unknown[] };
 
 beforeEach(() => {
@@ -103,5 +104,21 @@ describe("searchProducts — graceful (Redis 장애)", () => {
     const r = await searchProducts("동남아 휴양");
     expect(r.results).toEqual(CARDS);
     expect(mocks.searchProductsByVector).toHaveBeenCalledOnce();
+  });
+});
+
+describe("searchProducts — 없는 여행지 안내", () => {
+  it("말한 여행지가 결과에 없으면 unmatchedPlaces 로 알려 준다(결과는 그대로)", async () => {
+    mocks.cacheGet.mockResolvedValueOnce(null);
+    mocks.routeQuery.mockResolvedValueOnce({ ...ROUTED, places: ["남극", "발리"] });
+    const r = await searchProducts("남극이랑 발리");
+    expect(r.results).toEqual(CARDS);
+    expect(r.unmatchedPlaces).toEqual(["남극"]);
+  });
+
+  it("여행지를 말하지 않았으면 빈 목록", async () => {
+    mocks.cacheGet.mockResolvedValueOnce(null);
+    const r = await searchProducts("조용히 쉬고 싶어");
+    expect(r.unmatchedPlaces).toEqual([]);
   });
 });

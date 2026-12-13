@@ -5,5 +5,6 @@ export type { SearchParams, RoutedQuery } from "./model/schemas";
 export { SearchBox } from "./ui/SearchBox";
 export { SearchChips } from "./ui/SearchChips";
 export { ClarifyingChips } from "./ui/ClarifyingChips";
+export { UnmatchedPlacesNotice } from "./ui/UnmatchedPlacesNotice";
 export { buildClarifyingChips } from "./model/clarifyingChips";
 export type { ClarifyingChip } from "./model/clarifyingChips";

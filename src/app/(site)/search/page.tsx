@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { buildPageMetadata } from "@/shared/lib/seo";
 import { ProductCard, toGa4ItemInput } from "@/entities/product";
-import { searchProducts, SearchBox, SearchChips, ClarifyingChips } from "@/features/search";
+import { searchProducts, SearchBox, SearchChips, ClarifyingChips, UnmatchedPlacesNotice } from "@/features/search";
 import { EmptyState } from "@/shared/ui/EmptyState";
 import { CompassLoader } from "@/shared/ui/CompassLoader";
 import { TrackEvent } from "@/shared/ui/TrackEvent";
@@ -23,7 +23,7 @@ type SearchPageProps = {
 };
 
 async function SearchResults({ q }: { q: string }) {
-  const { results, chips } = await searchProducts(q);
+  const { results, chips, unmatchedPlaces } = await searchProducts(q);
   // GA4 search — SearchBox 제출뿐 아니라 칩 클릭·URL 직접 진입까지 "결과를 본 검색"을 단일 지점에서 수집.
   const searchEvent = buildSearch(q);
 
@@ -43,11 +43,14 @@ async function SearchResults({ q }: { q: string }) {
           description={`'${q}'에 맞는 여행 상품을 찾지 못했습니다. 다른 키워드로 검색해 보세요.`}
         />
       ) : (
-        <div className="grid grid-cols-2 gap-5 md:grid-cols-3 lg:grid-cols-4">
-          {results.map((item) => (
-            <ProductCard key={item.id} product={item} />
-          ))}
-        </div>
+        <>
+          <UnmatchedPlacesNotice places={unmatchedPlaces} />
+          <div className="grid grid-cols-2 gap-5 md:grid-cols-3 lg:grid-cols-4">
+            {results.map((item) => (
+              <ProductCard key={item.id} product={item} />
+            ))}
+          </div>
+        </>
       )}
     </>
   );

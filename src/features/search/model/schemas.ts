@@ -32,6 +32,9 @@ export const RoutedQuerySchema = z.object({
   // 지리어를 destination 매칭용 하위 토큰으로 펼친 집합(gazetteer 확장).
   // 손상 시 무필터 강등(.catch) — geo 부스트만 비활성, 검색은 계속.
   geoTerms: z.array(z.string().min(1)).optional().catch(undefined),
+  // 사용자가 이름을 댄 여행지(도시·국가·지역) 그대로. 결과에 없는 곳을 안내하는 데만 쓴다
+  // (검색 점수·필터에는 쓰지 않음). 손상 시 버림(.catch) — 안내만 빠지고 검색은 계속.
+  places: z.array(z.string().trim().min(1).max(30)).max(5).optional().catch(undefined),
   cleanedQuery: z.string().trim().min(1),
 });
 export type RoutedQuery = z.infer<typeof RoutedQuerySchema>;
