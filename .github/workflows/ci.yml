@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: typecheck · lint · unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npm run typecheck
+      - run: npm run lint
+      # 단위 테스트는 DB 없이 돈다(vitest.setup.ts 가 더미 env 를 넣고, DB 는 mock)
+      - run: npm test
+
+  build-e2e:
+    name: build · e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      # 운영(Supabase)과 같은 pgvector 확장이 있는 빈 DB. 비밀 값 없이 이 안에서만 돈다
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: nextour
+          POSTGRES_PASSWORD: nextour_ci
+          POSTGRES_DB: nextour
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U nextour"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://nextour:nextour_ci@localhost:5432/nextour
+      DIRECT_URL: postgresql://nextour:nextour_ci@localhost:5432/nextour
+      # 테스트 전용 값. e2e 가 이 값으로 세션 쿠키를 서명한다
+      AUTH_SECRET: ci-only-auth-secret-not-used-anywhere-else-0000
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      # 마이그레이션 기록에는 처음 테이블을 만든 기준점이 없다(초기 테이블은 db push 로 만들었다).
+      # 그래서 빈 DB 는 스키마로 만들고, Prisma 가 다루지 못하는 pgvector 부분만 그 SQL 로 얹는다
+      - name: Prepare database
+        run: |
+          echo "CREATE EXTENSION IF NOT EXISTS vector;" | npx prisma db execute --stdin
+          npx prisma db push --skip-generate
+          npx prisma db execute --file prisma/migrations/20260519000000_product_embedding_pgvector/migration.sql
+          npm run db:seed
+      # npm run build 는 prisma migrate deploy 를 먼저 돌리므로 next build 만 쓴다.
+      # 'use cache' 가 클라이언트로 새는 오류처럼 빌드에서만 잡히는 문제를 여기서 잡는다
+      - run: npx next build
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test
+        env:
+          CI: "1"
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: test-results/
+          retention-days: 7
