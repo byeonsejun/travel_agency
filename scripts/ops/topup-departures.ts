@@ -28,6 +28,8 @@
  *   npx tsx --env-file=<env 파일> scripts/ops/topup-departures.ts            # dry-run
  *   npx tsx --env-file=<env 파일> scripts/ops/topup-departures.ts --apply    # 적용
  *   옵션: --count=<건수>(기본 4)  --interval=<일수>(기본 14)  --lead=<일수>(기본 7)
+ *         --min-future=<N> 미래 예약가능 출발편이 N개가 되도록 모자란 만큼 마지막 미래 출발편 뒤로 보충
+ *                          (지정하면 --count 대신 쓰인다. 예: --min-future=8 이면 2주 간격으로 약 4개월치)
  *         --statuses=<상품 상태 콤마목록>(기본 PUBLISHED — 사이트 노출분만. 예: PUBLISHED,DRAFT,CLOSED)
  *
  * 주의: Prisma 만 사용하고 앱 env 스키마(@/shared/lib/env)는 import 하지 않는다 —
@@ -65,7 +67,12 @@ export type ProductForTopUp = {
   departures: TemplateDeparture[];
 };
 
-export type TopUpOptions = { count: number; intervalDays: number; leadDays: number };
+/**
+ * minFuture 미지정: 미래 예약가능 출발편이 0개인 상품에만 count 건(오늘+lead 부터).
+ * minFuture=N: 미래 예약가능 출발편이 N개가 되도록 모자란 만큼, 마지막 미래 출발편 뒤로 이어 붙인다
+ * (0개일 때까지 기다리면 그 사이 사이트가 출발일 1~2개로 앙상하다가 "출발일 미정"이 된다).
+ */
+export type TopUpOptions = { count: number; intervalDays: number; leadDays: number; minFuture?: number };
 
 export type PlannedDeparture = {
   productId: string;
@@ -94,10 +101,22 @@ function assertInt(name: string, value: number, min: number): void {
   }
 }
 
+/** 오늘(UTC 자정) 이후 예약 가능한(SCHEDULED/CONFIRMED) 출발편. */
+function bookableFuture(departures: readonly TemplateDeparture[], now: Date): TemplateDeparture[] {
+  const today = utcMidnight(now).getTime();
+  return departures.filter((d) => d.departureDate.getTime() >= today && BOOKABLE.has(d.status));
+}
+
 /** 오늘(UTC 자정) 이후 예약 가능한(SCHEDULED/CONFIRMED) 출발편이 하나라도 있는가. */
 export function hasBookableFuture(departures: readonly TemplateDeparture[], now: Date): boolean {
-  const today = utcMidnight(now).getTime();
-  return departures.some((d) => d.departureDate.getTime() >= today && BOOKABLE.has(d.status));
+  return bookableFuture(departures, now).length > 0;
+}
+
+/** 이 상품에 더할 출발편 수. 0 이면 대상 아님. */
+function neededCount(departures: readonly TemplateDeparture[], now: Date, opts: TopUpOptions): number {
+  const have = bookableFuture(departures, now).length;
+  if (opts.minFuture === undefined) return have === 0 ? opts.count : 0;
+  return Math.max(0, opts.minFuture - have);
 }
 
 function pickTemplate(departures: readonly TemplateDeparture[]): TemplateDeparture | undefined {
@@ -110,12 +129,18 @@ export function planTopUp(products: readonly ProductForTopUp[], now: Date, opts:
   assertInt("count", opts.count, 1);
   assertInt("intervalDays", opts.intervalDays, 1);
   assertInt("leadDays", opts.leadDays, 0);
+  if (opts.minFuture !== undefined) assertInt("minFuture", opts.minFuture, 1);
 
-  const start = addDays(utcMidnight(now), opts.leadDays);
+  const leadStart = addDays(utcMidnight(now), opts.leadDays);
   const plan: PlannedDeparture[] = [];
 
   for (const p of products) {
-    if (hasBookableFuture(p.departures, now)) continue;
+    const needed = neededCount(p.departures, now, opts);
+    if (needed === 0) continue;
+
+    // 미래 출발편이 있으면 그 마지막 뒤로 이어 붙여 기존 일정 사이에 끼어들지 않게 한다.
+    const lastFuture = Math.max(...bookableFuture(p.departures, now).map((d) => d.departureDate.getTime()));
+    const start = Number.isFinite(lastFuture) ? addDays(new Date(lastFuture), opts.intervalDays) : leadStart;
 
     const template = pickTemplate(p.departures);
     const base = template
@@ -146,7 +171,7 @@ export function planTopUp(products: readonly ProductForTopUp[], now: Date, opts:
 
     const taken = new Set(p.departures.map((d) => d.departureDate.getTime()));
     let added = 0;
-    for (let i = 0; added < opts.count; i++) {
+    for (let i = 0; added < needed; i++) {
       const departureDate = addDays(start, i * opts.intervalDays);
       if (taken.has(departureDate.getTime())) continue;
       const { tripDays, ...rest } = base;
@@ -246,6 +271,7 @@ async function main(): Promise<void> {
     count: argNumber("count", 4),
     intervalDays: argNumber("interval", 14),
     leadDays: argNumber("lead", 7),
+    minFuture: process.argv.some((a) => a.startsWith("--min-future=")) ? argNumber("min-future", 1) : undefined,
   };
   const statuses = parseStatuses(process.argv.find((a) => a.startsWith("--statuses="))?.split("=")[1]);
 
@@ -257,14 +283,16 @@ async function main(): Promise<void> {
   try {
     const now = new Date();
     const products = await loadProducts(db, statuses);
-    const stale = products.filter((p) => !hasBookableFuture(p.departures, now));
     const plan = planTopUp(products, now, opts);
+    const stale = products.filter((p) => plan.some((x) => x.productId === p.id));
 
     console.log(`DB host                         : ${host}`);
     console.log(`모드                            : ${apply ? "APPLY (실제 INSERT)" : "DRY-RUN (조회만)"}`);
-    console.log(`옵션                            : count=${opts.count} interval=${opts.intervalDays}d lead=${opts.leadDays}d`);
+    console.log(
+      `옵션                            : ${opts.minFuture === undefined ? `count=${opts.count}` : `min-future=${opts.minFuture}`} interval=${opts.intervalDays}d lead=${opts.leadDays}d`,
+    );
     console.log(`대상 상품 (${statuses.join(",")}) : ${products.length}건`);
-    console.log(`오늘 이후 예약가능 출발편 0건 상품 : ${stale.length}건`);
+    console.log(`보충 대상 상품                  : ${stale.length}건`);
     for (const p of stale) {
       const rows = plan.filter((x) => x.productId === p.id);
       console.log(
@@ -292,8 +320,8 @@ async function main(): Promise<void> {
         select: { id: true },
       });
     });
-    const remaining = (await loadProducts(db, statuses)).filter((p) => !hasBookableFuture(p.departures, new Date())).length;
-    console.log(`✅ Departure ${created.length}건 생성 → 오늘 이후 예약가능 출발편 0건 상품: ${remaining}건`);
+    const remaining = planTopUp(await loadProducts(db, statuses), new Date(), opts).length;
+    console.log(`✅ Departure ${created.length}건 생성 → 남은 보충 계획: ${remaining}건 (0 이어야 정상)`);
 
     if (created.length > 0) {
       // 커밋 이후에 쓴다 — 롤백된 Tx 의 id 를 파일로 남기지 않도록.

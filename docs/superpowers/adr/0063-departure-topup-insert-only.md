@@ -66,3 +66,4 @@ await tx.departure.createMany({ data: plan.map(toRow), skipDuplicates: true });
 - 운영 실행 절차는 shift-departures 와 동일(CLAUDE.md §8 "데모 출발일 노후화" 노트): env pull → Session pooler URL 직접 기입 → dry-run 으로 `DB host` 확인 → `--apply` → env 파일 삭제. 에이전트가 운영 DB 에 직접 붙지 않는다.
 - 되돌리기: 출력된 상품·날짜의 신규 Departure 를 삭제(예약이 붙기 전이라면 안전). 예약이 붙은 뒤에는 일반 출발 취소 cascade([ADR-0028]) 경로를 탈 것.
 - 반영 지연: 홈 ≤5분, PDP ≤1시간(`use cache`), 체크아웃 즉시.
+- **보강(2026-12-14) `--min-future=N`:** "0개가 되면 보충"만으로는 그 사이 상품이 출발일 1~2개로 앙상하다가, 0개가 되는 순간 사이트 전체가 "출발일 미정"이 된다(운영 2026-12 기준 12개 상품의 마지막 출발일이 1월 중순~2월에 몰림). `--min-future=N` 은 미래 예약가능 출발편이 N개가 되도록 모자란 만큼, **마지막 미래 출발편 뒤로** interval 간격씩 이어 붙인다. 기존 행 0건 수정 · 단일 Tx · 멱등 · 롤백 파일은 그대로다. 수동 실행이라는 결정(옵션 C 거부)도 그대로이며, `--min-future=8`(2주 간격 ≈ 4개월치)로 한 번 돌리면 다음 실행은 몇 달 뒤면 된다.

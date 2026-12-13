@@ -266,7 +266,8 @@ grep -n "\- \[x\]" docs/superpowers/plans/<new-plan>.md
   - 백로그(현 범위 밖, 의도적 보류): 추가 알림 채널(SMS/카카오) — 의도적 제외 방향, 출발취소 cascade 위약금 옵션.
 - **다음 작업자의 혼란 방지 노트 (데모 출발일 노후화, 2026-10-15)**:
   - "배포 사이트 특가가 전부 '출발일 미정'이고 PDP 에 '예약하기'가 없다?" → 코드 버그가 아니라 **데이터 노후화**. `ProductCard` 는 오늘 이후 출발편이 없으면 배지를 띄운다. 시드는 상대일(`addDays(today, N)`)이라 적재 후 시간이 지나면 전부 과거가 된다(출발일 범위 ~4개월 → 다음 노후화 예상 2027-02 전후).
-  - 해결: `scripts/ops/shift-departures.ts` — 전 Departure 를 같은 일수만큼 이동(간격·좌석·가격·상태 불변), **기본 DRY-RUN**, `--apply` 단일 Tx, 멱등, `--days=-N --apply` 로 원복. 재시드는 비-시드 상품·예약·임베딩을 지우므로 쓰지 말 것.
+  - **1순위 해결(2026-10-20~, [ADR-0063]): `scripts/ops/topup-departures.ts`** — 기존 출발편은 건드리지 않고 미래 출발편만 INSERT. `--min-future=8` 이면 상품마다 앞으로의 예약가능 출발편을 8개(2주 간격 ≈ 4개월치)로 맞춘다. 기본 DRY-RUN, `--apply` 단일 Tx, 멱등, 롤백 SQL 파일 생성. 아래 shift-departures 는 원복 수단으로만 남긴다.
+  - (예전 방식) `scripts/ops/shift-departures.ts` — 전 Departure 를 같은 일수만큼 이동(간격·좌석·가격·상태 불변), **기본 DRY-RUN**, `--apply` 단일 Tx, 멱등, `--days=-N --apply` 로 원복. 재시드는 비-시드 상품·예약·임베딩을 지우므로 쓰지 말 것.
   - 운영 실행 절차(2026-10-15 실적: 41건 +163일): (1) `vercel env pull /tmp/nextour-prod.env --environment=production --yes` (2) **`DATABASE_URL` 은 Vercel Sensitive 라 빈 값으로 내려온다** → Supabase 대시보드 Connect → URI → **Session pooler** 주소를 파일에 직접 기입(채팅에 붙여넣기 금지, **DB 비밀번호 Reset 금지** — 운영 접속 즉시 끊김) (3) dry-run 으로 `DB host` 가 `*.pooler.supabase.com` 인지 확인 (4) `--apply` (5) `rm /tmp/nextour-prod.env`. 반영: 홈 ≤5분, PDP ≤1시간(use cache), 체크아웃 즉시.
   - 에이전트는 운영 env pull/운영 DB 접근이 권한 분류기에 막힐 수 있다 — 우회하지 말고 사용자가 `!` 프리픽스로 직접 실행하도록 안내.
 - **다음 작업자의 혼란 방지 노트 (GA4 + GTM, 2026-10-14, [ADR-0062])**:
