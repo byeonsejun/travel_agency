@@ -32,7 +32,8 @@ jobs:
 
   build-e2e:
     name: build · e2e
-    runs-on: ubuntu-latest
+    # ubuntu-latest(26.04)는 Playwright 1.60 의 브라우저 설치를 지원하지 않는다. Playwright 를 올릴 때 함께 푼다
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
       # 운영(Supabase)과 같은 pgvector 확장이 있는 빈 DB. 비밀 값 없이 이 안에서만 돈다
