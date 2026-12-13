@@ -36,6 +36,8 @@ async function SearchResults({ q }: { q: string }) {
           dedupeKey={`search-results:${q}`}
         />
       )}
+      {/* 없는 여행지 안내는 칩보다 먼저 — 결과가 "그 여행지 상품"이 아니라는 걸 가장 먼저 알린다 */}
+      {results.length > 0 && <UnmatchedPlacesNotice places={unmatchedPlaces} />}
       <ClarifyingChips chips={chips} query={q} />
       {results.length === 0 ? (
         <EmptyState
@@ -43,14 +45,11 @@ async function SearchResults({ q }: { q: string }) {
           description={`'${q}'에 맞는 여행 상품을 찾지 못했습니다. 다른 키워드로 검색해 보세요.`}
         />
       ) : (
-        <>
-          <UnmatchedPlacesNotice places={unmatchedPlaces} />
-          <div className="grid grid-cols-2 gap-5 md:grid-cols-3 lg:grid-cols-4">
-            {results.map((item) => (
-              <ProductCard key={item.id} product={item} />
-            ))}
-          </div>
-        </>
+        <div className="grid grid-cols-2 gap-5 md:grid-cols-3 lg:grid-cols-4">
+          {results.map((item) => (
+            <ProductCard key={item.id} product={item} />
+          ))}
+        </div>
       )}
     </>
   );
