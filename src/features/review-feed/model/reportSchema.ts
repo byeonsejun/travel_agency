@@ -30,4 +30,6 @@ export const ReportInputSchema = z.object({
     .transform((v) => (v && v.trim() !== "" ? v : undefined)),
 });
 
-export type ReportInput = z.infer<typeof ReportInputSchema>;
+// 액션이 받는 값은 파싱 전 입력이다(note 생략 가능). zod 4 는 transform 뒤 출력 타입에서
+// optional 키를 "있지만 undefined 일 수 있음"으로 바꾸므로 z.input 으로 입력 타입을 쓴다
+export type ReportInput = z.input<typeof ReportInputSchema>;
