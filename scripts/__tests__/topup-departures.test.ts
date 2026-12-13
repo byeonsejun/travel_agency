@@ -197,3 +197,47 @@ describe("planTopUp — 미래 출발편이 없는 상품에만 보충 일정 �
     expect(() => planTopUp([], NOW, { ...OPTS, count: 1.5 })).toThrow(RangeError);
   });
 });
+
+// 출발편이 0개가 될 때까지 기다리면 그 사이 사이트가 "출발일 1~2개"로 앙상해지고, 0개가 되는 순간
+// "출발일 미정"이 된다. --min-future=N 은 "앞으로 예약 가능한 출발편을 N개로 유지"한다.
+describe("planTopUp minFuture — 미래 예약가능 출발편을 N개로 유지", () => {
+  const ymd = (plan: { departureDate: Date }[]) => plan.map((p) => p.departureDate.toISOString().slice(0, 10));
+
+  it("미래 출발편이 N개 미만이면 마지막 미래 출발편 뒤로 interval 간격씩 모자란 만큼만 이어 붙인다", () => {
+    const plan = planTopUp(
+      [product([dep(), dep({ departureDate: d("2026-11-03"), returnDate: d("2026-11-07") }), dep({ departureDate: d("2026-11-17"), returnDate: d("2026-11-21") })])],
+      NOW,
+      { ...OPTS, minFuture: 5 },
+    );
+    expect(ymd(plan)).toEqual(["2026-12-01", "2026-12-15", "2026-12-29"]);
+    expect(plan[0].source).toBe("template");
+    expect(plan[0].returnDate.toISOString().slice(0, 10)).toBe("2026-12-05");
+  });
+
+  it("이미 N개 이상이면 계획 0 (재실행 멱등)", () => {
+    const future = ["2026-11-03", "2026-11-17"].map((x) => dep({ departureDate: d(x) }));
+    expect(planTopUp([product(future)], NOW, { ...OPTS, minFuture: 2 })).toEqual([]);
+  });
+
+  it("미래 출발편이 0개면 기존처럼 (오늘+lead)부터 시작해 N개를 채운다", () => {
+    expect(ymd(planTopUp([product([dep()])], NOW, { ...OPTS, minFuture: 2 }))).toEqual(["2026-10-27", "2026-11-10"]);
+  });
+
+  it("CANCELED·CLOSED 미래 출발편은 세지 않고, 그 날짜는 건너뛴다", () => {
+    const plan = planTopUp(
+      [
+        product([
+          dep({ departureDate: d("2026-11-03") }),
+          dep({ departureDate: d("2026-11-17"), status: "CANCELED" }),
+        ]),
+      ],
+      NOW,
+      { ...OPTS, minFuture: 3 },
+    );
+    expect(ymd(plan)).toEqual(["2026-12-01", "2026-12-15"]);
+  });
+
+  it("minFuture 는 1 이상의 정수", () => {
+    expect(() => planTopUp([], NOW, { ...OPTS, minFuture: 0 })).toThrow(RangeError);
+  });
+});
