@@ -10,7 +10,7 @@
 - **Framework**: Next.js 15 (App Router), TypeScript strict
 - **Data**: Prisma 5 + PostgreSQL
 - **UI**: Tailwind CSS, RSC 우선
-- **Validation**: Zod 3 (외부 입력 파싱 표준)
+- **Validation**: Zod 4 (외부 입력 파싱 표준)
 - **Test**: Vitest 2 + TDD
 - **Architecture**: FSD — `app → widgets → features → entities → shared` (단방향)
 
