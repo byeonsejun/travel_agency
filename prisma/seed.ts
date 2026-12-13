@@ -1144,8 +1144,14 @@ async function main() {
   const customer = await prisma.user.findUniqueOrThrow({
     where: { email: "customer@nextour.test" },
   });
+  // 예약은 판매 중인 출발편에만 된다(seatLock.reserveSeats — 상품 PUBLISHED · 출발일 오늘 이후 · 출발편 판매 상태).
+  // 예전엔 출발편 status 만 보고 골라서, 그 조건이 생긴 뒤 새 DB 에서는 시드가 여기서 멈췄다
   const firstDep = await prisma.departure.findFirst({
-    where: { status: { in: [DepartureStatus.SCHEDULED, DepartureStatus.CONFIRMED] } },
+    where: {
+      status: { in: [DepartureStatus.SCHEDULED, DepartureStatus.CONFIRMED] },
+      product: { status: ProductStatus.PUBLISHED },
+      departureDate: { gte: today },
+    },
     orderBy: { departureDate: "asc" },
   });
 
