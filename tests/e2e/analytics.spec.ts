@@ -53,19 +53,24 @@ async function expectEvent(page: Page, name: string): Promise<DLEntry> {
   return ev;
 }
 
-/** 미래 SCHEDULED 출발편이 있는 PUBLISHED 상품 — 시드 날짜 노후화와 무관하게 결정적 선택. */
+/**
+ * 미래 SCHEDULED 출발편이 있는 PUBLISHED 상품 — 시드 날짜 노후화와 무관하게 결정적 선택.
+ * 남은 좌석도 본다: 시드는 일부 출발편을 일부러 매진(bookedSeats = capacity)으로 만들어서,
+ * 날짜만 보면 새 DB 에서 매진 출발편을 골라 체크아웃이 "출발일을 찾을 수 없습니다"가 됐다.
+ */
 async function bookableDeparture(): Promise<{ id: string; productId: string }> {
-  const dep = await testDb().departure.findFirst({
+  const deps = await testDb().departure.findMany({
     where: {
       status: "SCHEDULED",
       departureDate: { gt: new Date() },
       product: { status: "PUBLISHED" },
     },
     orderBy: { departureDate: "asc" },
-    select: { id: true, productId: true },
+    select: { id: true, productId: true, capacity: true, bookedSeats: true },
   });
+  const dep = deps.find((d) => d.capacity - d.bookedSeats >= 2);
   if (!dep) throw new Error("예약 가능한 미래 출발편 없음 — 로컬 DB 시드/출발일 확인");
-  return dep;
+  return { id: dep.id, productId: dep.productId };
 }
 
 test("클라이언트 퍼널: view_item_list → view_item → begin_checkout 이 KRW·정수 금액으로 dataLayer 적재", async ({
