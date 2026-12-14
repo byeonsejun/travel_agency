@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/shared/lib/env", () => ({
   env: { NODE_ENV: "production", ANTHROPIC_API_KEY: "test-key" },
 }));
+const warn = vi.hoisted(() => vi.fn());
+vi.mock("@/shared/lib/observability", () => ({ logger: { warn } }));
 
 import { routeQuery } from "../router";
 
@@ -18,7 +20,10 @@ function stubClaudeText(text: string, status = 200) {
 }
 const stubClaude = (json: unknown) => stubClaudeText(JSON.stringify(json));
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  warn.mockReset();
+});
 
 describe("routeQuery(production) — places", () => {
   it("Claude 가 돌려준 여행지 이름을 그대로 싣는다", async () => {
@@ -91,5 +96,39 @@ describe("routeQuery(production) — themeTags 정규화", () => {
     const r = await routeQuery("50만원 이하 2박3일 여행");
     expect(r.priceMax).toBe(500000);
     expect(r.durationNights).toEqual({ min: 2, max: 2 });
+  });
+});
+
+// 실패를 조용히 삼키면 운영에서 해석이 꺼져도 아무도 모른다(5월~12월이 그랬다).
+// 규칙 기반으로 넘어갈 때 이유를 남긴다. 검색어 원문(사용자 입력)은 남기지 않는다.
+describe("routeQuery(production) — 대체 경로로 넘어간 이유를 로그로 남긴다", () => {
+  it("API 오류: 상태 코드와 Anthropic 오류 종류", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "slow down" } }), { status: 429 }),
+      ),
+    );
+    await routeQuery("남극 여행");
+    expect(warn).toHaveBeenCalledWith("search.router.fallback", expect.objectContaining({ reason: "http", status: 429, errorType: "rate_limit_error" }));
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("남극");
+  });
+
+  it("응답을 못 읽었을 때", async () => {
+    stubClaudeText("이해하지 못했어요");
+    await routeQuery("여행");
+    expect(warn).toHaveBeenCalledWith("search.router.fallback", expect.objectContaining({ reason: "parse" }));
+  });
+
+  it("네트워크 오류·타임아웃", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new DOMException("timed out", "TimeoutError")));
+    await routeQuery("여행");
+    expect(warn).toHaveBeenCalledWith("search.router.fallback", expect.objectContaining({ reason: "exception", errorName: "TimeoutError" }));
+  });
+
+  it("성공하면 남기지 않는다", async () => {
+    stubClaude({ cleanedQuery: "여행" });
+    await routeQuery("여행");
+    expect(warn).not.toHaveBeenCalled();
   });
 });

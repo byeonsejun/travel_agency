@@ -11,6 +11,7 @@
  */
 
 import { env } from "@/shared/lib/env";
+import { logger } from "@/shared/lib/observability";
 import { expandGeoTerms } from "@/entities/product";
 import {
   parseRoutedQuery,
@@ -137,15 +138,32 @@ async function llmRoute(q: string): Promise<RoutedQuery> {
       }),
       signal: AbortSignal.timeout(5000),
     });
-    if (!res.ok) return ruleBasedRoute(q);
+    if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as { error?: { type?: string; message?: string } } | null;
+      logger.warn("search.router.fallback", {
+        reason: "http",
+        status: res.status,
+        errorType: body?.error?.type,
+        errorMessage: body?.error?.message?.slice(0, 200),
+      });
+      return ruleBasedRoute(q);
+    }
     const data: unknown = await res.json();
     const text =
       (data as { content?: Array<{ text?: string }> }).content?.[0]?.text ?? "";
     const raw = extractJsonObject(text);
-    if (raw === null || !RoutedQuerySchema.safeParse(raw).success) return ruleBasedRoute(q);
+    if (raw === null || !RoutedQuerySchema.safeParse(raw).success) {
+      logger.warn("search.router.fallback", { reason: "parse", responseLength: text.length });
+      return ruleBasedRoute(q);
+    }
     return parseRoutedQuery(raw, q);
-  } catch {
+  } catch (e) {
     // 타임아웃·네트워크 오류 등 — 라우터가 깨져도 검색은 항상 가능하고, 금액·기간은 규칙으로 지킨다 (D7).
+    logger.warn("search.router.fallback", {
+      reason: "exception",
+      errorName: e instanceof Error ? e.name : typeof e,
+      errorMessage: e instanceof Error ? e.message.slice(0, 200) : undefined,
+    });
     return ruleBasedRoute(q);
   }
 }
