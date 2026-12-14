@@ -66,3 +66,20 @@ describe("middleware — 인증 사용자 /login 바운스 범위 (매직링크 
     expect(res.headers.get("location")).toBeNull();
   });
 });
+
+describe("middleware — 관리자 아닌 로그인 사용자의 /admin 진입", () => {
+  beforeEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  // 버그: /admin 가드가 로그인한 일반 사용자도 /login?callbackUrl=/admin 으로 보냈고,
+  // /login 은 로그인한 사용자를 다시 callbackUrl(/admin)로 돌려보내 무한 리다이렉트가 났다.
+  it("로그인 폼이 아니라 홈으로 보낸다(무한 리다이렉트 방지)", async () => {
+    const middleware = await loadMiddleware();
+    const res = await middleware(
+      buildAuthedReq("http://localhost:3000/admin/dashboard"),
+    );
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("http://localhost:3000/");
+  });
+});
