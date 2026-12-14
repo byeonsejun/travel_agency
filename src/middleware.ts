@@ -93,7 +93,14 @@ export async function middleware(req: NextRequest) {
   }
 
   if (pathname.startsWith("/admin")) {
-    if (!isAuthenticated || role !== "ADMIN") {
+    // 로그인했지만 관리자가 아니면 홈으로 보낸다. /login 으로 보내면 위 규칙이 다시
+    // callbackUrl(/admin)로 돌려보내 무한 리다이렉트가 난다. admin layout 가드와 같은 동작.
+    if (isAuthenticated && role !== "ADMIN") {
+      const res = NextResponse.redirect(new URL("/", req.url));
+      res.headers.set("x-trace-id", traceId);
+      return res;
+    }
+    if (!isAuthenticated) {
       const url = new URL("/login", req.url);
       url.searchParams.set("callbackUrl", callbackTarget);
       const res = NextResponse.redirect(url);
