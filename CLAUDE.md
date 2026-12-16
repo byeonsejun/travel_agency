@@ -375,6 +375,11 @@ grep -n "\- \[x\]" docs/superpowers/plans/<new-plan>.md
   - "테마 부스트가 왜 이진이 아니라 비율이지?" → [ADR-0045]. `buildThemeScore`가 `EXISTS → +0.1`(이진)에서 `0.1 × matchCount/requested`(요청 커버리지 비율)로 전환. 다태그 매칭 상품이 단일 매칭보다 상위. 천장 0.1 불변 → 가중치 밸런스(벡터 0.5/키워드 0.2/geo 0.2/테마 0.1) 무손상. `ProductTag @@unique([productId,tag])`가 matchCount ≤ requested 보장 → cap 불필요.
   - "공식이 왜 두 곳(순수함수 + SQL)에 있지?" → SSOT는 순수 함수 `themeBoost`, DB-단 `buildThemeScore` SQL이 동일 산술을 미러. SQL은 DB가 실행해 코드로 동기화 강제 불가 → 양쪽 JSDoc `⚠️` 경고 + 이원 테스트(불변식 6케이스 vs SQL 배선)로 방어. 한쪽 수정 시 반드시 양쪽 갱신.
   - "폴백은 왜 graduated가 아니지?" → (Phase 16) 의도적 YAGNI. 키워드 폴백(pgvector 부재)은 희귀 강등 경로라 binary theme-first 정렬 유지. `keywordFallback` 건드리지 말 것 — "폴백 경로는 graduated가 아닌..." 회귀 가드 테스트가 깨지면 의도적 정책 변경임을 강제.
+- **다음 작업자의 혼란 방지 노트 (마이그레이션 기준점, 2026-12-16)**:
+  - "빈 DB 는 어떻게 만드나?" → `npx prisma migrate deploy` 한 줄(그다음 `npm run db:seed`). 초기 테이블을 `db push` 로 만들어 기록이 05-19 부터 시작했던 것을 `20260513000000_baseline`(첫 마이그레이션 직전 스키마)으로 메웠다. 기준점 이후 db push 로만 들어갔던 차이는 `20261216000000_catch_up_db_push_drift`(여러 번 실행해도 같은 결과).
+  - "기존 DB(운영·로컬)에서 `migrate deploy` 가 baseline 을 다시 만들려다 실패한다?" → 그 DB 에 "적용됨" 기록이 없어서다. `npx prisma migrate resolve --applied 20260513000000_baseline` 을 한 번 실행한다. 운영은 2026-12-16 에 사용자가 실행했다. **baseline·이미 적용된 마이그레이션 파일은 고치지 말 것**(기록과 어긋난다).
+  - "스키마를 바꾸려면?" → `npm run db:migrate`(= migrate dev) 로 마이그레이션 파일을 만들 것. `db push` 로만 반영하면 CI 의 "Check schema matches migrations" 단계가 막는다. Prisma 가 모르는 ivfflat 인덱스(`product_embedding_vector_idx`) 삭제 문구는 비교에서 늘 나오므로 그 단계가 빼고 본다.
+  - ⚠️ Vercel `DATABASE_URL`·`DIRECT_URL` 은 Production 과 Preview 에 함께 등록돼 있고(같은 운영 DB 로 보인다), 빌드가 `migrate deploy` 를 돌린다 → **브랜치를 push 하는 순간 그 브랜치의 마이그레이션이 운영 DB 에 적용될 수 있다**. 되돌리기 어려운 마이그레이션은 push 전에 순서를 정할 것.
 - **다음 작업자의 혼란 방지 노트 (검색 라우터, 2026-12-14)**:
   - "로컬에선 '50만원 이하'가 잘 걸러지는데 운영은?" → 검색어 해석은 **로컬·테스트 = 규칙 기반(`ruleBasedRoute`), 운영 = Claude Haiku**로 갈린다. 5월부터 12월까지 운영은 Haiku 가 응답을 ```json 펜스로 감싸 `JSON.parse` 가 매번 실패 → 원문 검색으로 떨어져 금액·기간 필터가 통째로 꺼져 있었다(로컬에선 재현 불가). 지금은 `extractJsonObject` 로 꺼내고, 실패하면 **규칙 기반으로 폴백**한다. 라우터를 바꾸면 운영 경로를 `router.llm.test.ts`(fetch 스텁)로 꼭 검증할 것.
   - "Claude 테마 태그가 왜 버려지나?" → "가족여행"·"조용함"처럼 상품 태그에 없는 말을 지어낸다. `THEME_KEYWORDS` 값에 있는 태그만 남기고 규칙 추출 태그와 합친다(`mergeWithRules`).

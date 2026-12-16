@@ -60,14 +60,19 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx prisma generate
-      # 마이그레이션 기록에는 처음 테이블을 만든 기준점이 없다(초기 테이블은 db push 로 만들었다).
-      # 그래서 빈 DB 는 스키마로 만들고, Prisma 가 다루지 못하는 pgvector 부분만 그 SQL 로 얹는다
+      # 운영과 같은 방법(migrate deploy)으로 빈 DB 를 만든다. 기준점(20260513000000_baseline)부터
+      # 모든 마이그레이션이 차례로 적용되므로, 마이그레이션 파일이 빠지면 여기서 바로 깨진다
       - name: Prepare database
         run: |
-          echo "CREATE EXTENSION IF NOT EXISTS vector;" | npx prisma db execute --stdin
-          npx prisma db push --skip-generate
-          npx prisma db execute --file prisma/migrations/20260519000000_product_embedding_pgvector/migration.sql
+          npx prisma migrate deploy
           npm run db:seed
+      # schema.prisma 만 고치고 마이그레이션을 안 만들면(db push 로만 반영하면) 여기서 막는다.
+      # ivfflat 인덱스 삭제 문구는 Prisma 가 그 인덱스를 몰라서 늘 나오는 것이라 뺀다
+      - name: Check schema matches migrations
+        run: |
+          npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --script \
+            | grep -v product_embedding_vector_idx | grep -vE '^(--|\s*$)' > drift.sql || true
+          if [ -s drift.sql ]; then echo "마이그레이션에 없는 스키마 변경:"; cat drift.sql; exit 1; fi
       # npm run build 는 prisma migrate deploy 를 먼저 돌리므로 next build 만 쓴다.
       # 'use cache' 가 클라이언트로 새는 오류처럼 빌드에서만 잡히는 문제를 여기서 잡는다
       - run: npx next build
